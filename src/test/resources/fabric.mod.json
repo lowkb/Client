@@ -1,1 +1,9 @@
-{"schemaVersion": 1, "id": "client", "version": "1", "environment": "client", "mixins": ["client.mixins.json"]}
+{
+    "schemaVersion": 1,
+    "id": "client",
+    "version": "1",
+    "environment": "client",
+    "mixins": [
+        "client.mixins.json"
+    ]
+}
