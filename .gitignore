@@ -1,0 +1,41 @@
+# Gradle
+.gradle/
+build/
+
+# IDE - IntelliJ IDEA
+.idea/
+*.iml
+out/
+
+# IDE - Eclipse
+.classpath
+.project
+.settings/
+
+# VS Code
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+
+# Java compilation
+bin/
+*.class
+
+# Minecraft development runtime
+run/
+
+# Logs
+*.log
+logs/
+crash-reports/
+hs_err_pid*
+
+# Operating system
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local environment
+.env
+.env.*
+!.env.example

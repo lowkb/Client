@@ -1,0 +1,61 @@
+
+plugins {
+    id 'fabric-loom' version '1.18-SNAPSHOT'
+}
+
+base {
+    archivesName = 'client'
+}
+
+version = project.version
+group = project.group
+loom {
+    mixin {
+        useLegacyMixinAp = true
+        defaultRefmapName = 'client.refmap.json'
+    }
+
+    mods {
+        client {
+            sourceSet sourceSets.main
+        }
+    }
+}
+
+repositories {
+    mavenCentral()
+
+    maven {
+        url = 'https://maven.legacyfabric.net/'
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+
+    mappings "net.legacyfabric:yarn:${project.minecraft_version}+build.${project.yarn_build}:v2"
+
+    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+test {
+    useJUnitPlatform()
+}
+
+def modVersion = project.version.toString()
+
+tasks.named('processResources') {
+    inputs.property('version', modVersion)
+
+    filesMatching('fabric.mod.json') {
+        expand(version: modVersion)
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 21
+}

@@ -1,0 +1,24 @@
+{
+	"schemaVersion": 1,
+	"id": "client",
+	"version": "${version}",
+	"provides": ["whisker"],
+	"name": "Client",
+	"description": "a simpleclient",
+	"license": "MIT",
+	"environment": "client",
+	"entrypoints": {
+		"preLaunch": [
+			"me.adam.client.Desktop"
+		]
+	},
+	"mixins": [
+		"client.mixins.json"
+	],
+	"depends": {
+		"fabricloader": ">=0.20.0",
+		"minecraft": "1.8.9",
+		"java": ">=21"
+	},
+	"icon": "assets/client/icon.png"
+}
