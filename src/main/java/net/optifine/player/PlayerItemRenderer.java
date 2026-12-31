@@ -1,12 +1,8 @@
 package net.optifine.player;
 
-import me.adam.client.mixins.BipedModelAccessor;
-import me.adam.client.mixins.ModelPartAccessor;
-
-import net.minecraft.client.model.ModelPart;
-import net.minecraft.client.render.entity.model.PlayerEntityModel;
 import net.minecraft.client.network.AbstractClientPlayerEntity;
-
+import net.minecraft.client.render.entity.model.PlayerEntityModel;
+import net.minecraft.client.render.model.ModelPart;
 import org.lwjgl.opengl.GL11;
 
 final class PlayerItemRenderer {
@@ -26,7 +22,7 @@ final class PlayerItemRenderer {
         try {
             if (player.isSneaking()) GL11.glTranslatef(0.0F, 0.2F, 0.0F);
             ModelPart anchor = getAnchor(model, root.attachTo);
-            if (anchor != null) applyPartTransform(anchor, scale);
+            if (anchor != null) anchor.preRender(scale);
             renderNode(root, scale);
         } finally {
             GL11.glPopMatrix();
@@ -34,25 +30,16 @@ final class PlayerItemRenderer {
     }
 
     private static ModelPart getAnchor(PlayerEntityModel model, int attachTo) {
-        if (attachTo == 6) return null;
-        BipedModelAccessor access = (BipedModelAccessor) (Object) model;
         return switch (attachTo) {
-            case 0 -> access.client$getBody();
-            case 1 -> access.client$getHead();
-            case 2 -> access.client$getLeftArm();
-            case 3 -> access.client$getRightArm();
-            case 4 -> access.client$getLeftLeg();
-            case 5 -> access.client$getRightLeg();
+            case 0 -> model.body;
+            case 1 -> model.head;
+            case 2 -> model.leftArm;
+            case 3 -> model.rightArm;
+            case 4 -> model.leftLeg;
+            case 5 -> model.rightLeg;
+            case 6 -> null;
             default -> null;
         };
-    }
-
-    private static void applyPartTransform(ModelPart part, float scale) {
-        ModelPartAccessor access = (ModelPartAccessor) (Object) part;
-        GL11.glTranslatef(access.client$getPivotX() * scale,
-                access.client$getPivotY() * scale,
-                access.client$getPivotZ() * scale);
-        rotate(access.client$getRoll(), access.client$getYaw(), access.client$getPitch());
     }
 
     private static void renderNode(PlayerItemParser.ModelNode node, float scale) {
@@ -84,7 +71,6 @@ final class PlayerItemRenderer {
 
         float u = box.u, v = box.v;
         float w = box.width, h = box.height, d = box.depth;
-        // UV rectangles in the same order as ModelBox's down/up/north/south/west/east quads.
         float[][] uv = {
                 {u + d, v, u + d + w, v + d},
                 {u + d + w, v + d, u + d + w + w, v},
@@ -94,7 +80,6 @@ final class PlayerItemRenderer {
                 {u + d + w + d, v + d, u + d + w + d + d, v + d + h}
         };
 
-        // Keep the vertex order used by ModelBox/TexturedQuad in vanilla 1.8.9.
         drawFace(box, node, 0, new float[][]{{x2,y1,z2},{x1,y1,z2},{x1,y1,z1},{x2,y1,z1}}, uv[0], 0,-1,0);
         drawFace(box, node, 1, new float[][]{{x2,y2,z1},{x1,y2,z1},{x1,y2,z2},{x2,y2,z2}}, uv[1], 0,1,0);
         drawFace(box, node, 2, new float[][]{{x2,y1,z1},{x1,y1,z1},{x1,y2,z1},{x2,y2,z1}}, uv[2], 0,0,-1);
@@ -113,7 +98,6 @@ final class PlayerItemRenderer {
         if (node.mirrorU) { float swap = u0; u0 = u1; u1 = swap; }
         if (node.mirrorV) { float swap = v0; v0 = v1; v1 = swap; }
 
-        // TexturedQuad assigns (U2,V1), (U1,V1), (U1,V2), (U2,V2).
         float[][] tex = {
                 {u1 / textureWidth, v0 / textureHeight},
                 {u0 / textureWidth, v0 / textureHeight},
