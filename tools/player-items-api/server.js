@@ -56,7 +56,7 @@ const server = createServer(async (request, response) => {
 
   // The client asks for /users/<minecraft-name>.cfg.
   // During local testing every valid player receives the same two cosmetics.
-  const playerConfigMatch = pathname.match(/^\\/users\\/([A-Za-z0-9_]{1,16})\\.cfg$/);
+  const playerConfigMatch = pathname.match(/^\/users\/([A-Za-z0-9_]{1,16})\.cfg$/);
   if (playerConfigMatch) {
     sendJson(response, 200, { items: testItems });
     return;
