@@ -84,21 +84,23 @@ final class PlayerItemRenderer {
 
         float u = box.u, v = box.v;
         float w = box.width, h = box.height, d = box.depth;
+        // UV rectangles in the same order as ModelBox's down/up/north/south/west/east quads.
         float[][] uv = {
-                {u + w + d, v, u + w + d + d, v + d},
                 {u + d, v, u + d + w, v + d},
+                {u + d + w, v + d, u + d + w + w, v},
                 {u + d, v + d, u + d + w, v + d + h},
                 {u + d + w + d, v + d, u + d + w + d + w, v + d + h},
                 {u, v + d, u + d + d, v + d + h},
-                {u + d + w, v + d, u + d + w + d, v + d + h}
+                {u + d + w + d, v + d, u + d + w + d + d, v + d + h}
         };
 
-        drawFace(box, node, 0, new float[][]{{x1,y1,z2},{x2,y1,z2},{x2,y1,z1},{x1,y1,z1}}, uv[0], 0,-1,0);
-        drawFace(box, node, 1, new float[][]{{x1,y2,z1},{x2,y2,z1},{x2,y2,z2},{x1,y2,z2}}, uv[1], 0,1,0);
-        drawFace(box, node, 2, new float[][]{{x1,y1,z1},{x2,y1,z1},{x2,y2,z1},{x1,y2,z1}}, uv[2], 0,0,-1);
-        drawFace(box, node, 3, new float[][]{{x2,y1,z2},{x1,y1,z2},{x1,y2,z2},{x2,y2,z2}}, uv[3], 0,0,1);
-        drawFace(box, node, 4, new float[][]{{x1,y1,z2},{x1,y1,z1},{x1,y2,z1},{x1,y2,z2}}, uv[4], -1,0,0);
-        drawFace(box, node, 5, new float[][]{{x2,y1,z1},{x2,y1,z2},{x2,y2,z2},{x2,y2,z1}}, uv[5], 1,0,0);
+        // Keep the vertex order used by ModelBox/TexturedQuad in vanilla 1.8.9.
+        drawFace(box, node, 0, new float[][]{{x2,y1,z2},{x1,y1,z2},{x1,y1,z1},{x2,y1,z1}}, uv[0], 0,-1,0);
+        drawFace(box, node, 1, new float[][]{{x2,y2,z1},{x1,y2,z1},{x1,y2,z2},{x2,y2,z2}}, uv[1], 0,1,0);
+        drawFace(box, node, 2, new float[][]{{x2,y1,z1},{x1,y1,z1},{x1,y2,z1},{x2,y2,z1}}, uv[2], 0,0,-1);
+        drawFace(box, node, 3, new float[][]{{x1,y1,z2},{x2,y1,z2},{x2,y2,z2},{x1,y2,z2}}, uv[3], 0,0,1);
+        drawFace(box, node, 4, new float[][]{{x1,y1,z1},{x1,y1,z2},{x1,y2,z2},{x1,y2,z1}}, uv[4], -1,0,0);
+        drawFace(box, node, 5, new float[][]{{x2,y1,z2},{x2,y1,z1},{x2,y2,z1},{x2,y2,z2}}, uv[5], 1,0,0);
     }
 
     private static void drawFace(PlayerItemParser.ModelBox box, PlayerItemParser.ModelNode node,
@@ -111,11 +113,12 @@ final class PlayerItemRenderer {
         if (node.mirrorU) { float swap = u0; u0 = u1; u1 = swap; }
         if (node.mirrorV) { float swap = v0; v0 = v1; v1 = swap; }
 
+        // TexturedQuad assigns (U2,V1), (U1,V1), (U1,V2), (U2,V2).
         float[][] tex = {
-                {u0 / textureWidth, v0 / textureHeight},
                 {u1 / textureWidth, v0 / textureHeight},
-                {u1 / textureWidth, v1 / textureHeight},
-                {u0 / textureWidth, v1 / textureHeight}
+                {u0 / textureWidth, v0 / textureHeight},
+                {u0 / textureWidth, v1 / textureHeight},
+                {u1 / textureWidth, v1 / textureHeight}
         };
         GL11.glBegin(GL11.GL_QUADS);
         GL11.glNormal3f(nx, ny, nz);
