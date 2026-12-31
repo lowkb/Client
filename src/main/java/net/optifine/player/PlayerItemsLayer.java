@@ -35,6 +35,7 @@ public final class PlayerItemsLayer implements FeatureRenderer<AbstractClientPla
         try {
             Object value = modelGetter.invoke(renderer);
             if (value instanceof PlayerEntityModel model) {
+                org.lwjgl.opengl.GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
                 PlayerConfigurations.renderPlayerItems(model, player, scale);
             }
         } catch (ReflectiveOperationException exception) {
