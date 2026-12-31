@@ -1,13 +1,16 @@
 package me.adam.client.mixins;
 
-import net.minecraft.client.render.entity.MobEntityRenderer;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
 import java.util.List;
 
-@Mixin(MobEntityRenderer.class)
+/*
+ * The feature list is declared on the intermediary superclass class_1154
+ * (the 1.8.9 living-entity renderer base), inherited by PlayerEntityRenderer.
+ */
+@Mixin(targets = "net.minecraft.class_1154")
 public interface MobEntityRendererAccessor {
-    @Accessor("features")
+    @Accessor("field_4898")
     List<Object> client$getFeatures();
 }
