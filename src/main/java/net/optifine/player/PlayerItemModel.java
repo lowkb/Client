@@ -3,6 +3,7 @@ package net.optifine.player;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.AbstractClientPlayerEntity;
 import net.minecraft.client.render.entity.model.PlayerEntityModel;
+import net.minecraft.util.Identifier;
 
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
@@ -40,7 +41,11 @@ public final class PlayerItemModel {
         PlayerItemRenderer.setTextureSize(textureWidth, textureHeight);
 
         if (usePlayerTexture) {
-            MinecraftClient.getInstance().getTextureManager().bindTexture(player.getSkinTexture());
+            Identifier skinTexture = player.getSkinTexture();
+            if (skinTexture == null) {
+                return;
+            }
+            MinecraftClient.getInstance().getTextureManager().bindTexture(skinTexture);
         } else {
             bindCustomTexture();
         }
