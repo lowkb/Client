@@ -6,9 +6,7 @@
   "client": [
     "MinecraftMixin",
     "PlayerEntityRendererMixin",
-    "MobEntityRendererAccessor",
-    "BipedModelAccessor",
-    "ModelPartAccessor"
+    "LivingEntityFeatureAccess"
   ],
   "injectors": {
     "defaultRequire": 1
