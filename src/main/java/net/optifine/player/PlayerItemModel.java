@@ -1,133 +1,86 @@
 package net.optifine.player;
 
-import java.awt.Dimension;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.network.AbstractClientPlayerEntity;
+import net.minecraft.client.render.entity.model.PlayerEntityModel;
+
+import org.lwjgl.BufferUtils;
+import org.lwjgl.opengl.GL11;
+
 import java.awt.image.BufferedImage;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.entity.AbstractClientPlayer;
-import net.minecraft.client.model.ModelBiped;
-import net.minecraft.client.model.ModelRenderer;
-import net.minecraft.client.renderer.GlStateManager;
-import net.minecraft.client.renderer.texture.DynamicTexture;
-import net.minecraft.client.renderer.texture.TextureManager;
-import net.minecraft.src.Config;
-import net.minecraft.util.ResourceLocation;
+import java.nio.ByteBuffer;
+import java.util.List;
 
-public class PlayerItemModel
-{
-    private Dimension textureSize = null;
-    private boolean usePlayerTexture = false;
-    private PlayerItemRenderer[] modelRenderers = new PlayerItemRenderer[0];
-    private ResourceLocation textureLocation = null;
-    private BufferedImage textureImage = null;
-    private DynamicTexture texture = null;
-    private ResourceLocation locationMissing = new ResourceLocation("textures/blocks/wool_colored_red.png");
-    public static final int ATTACH_BODY = 0;
-    public static final int ATTACH_HEAD = 1;
-    public static final int ATTACH_LEFT_ARM = 2;
-    public static final int ATTACH_RIGHT_ARM = 3;
-    public static final int ATTACH_LEFT_LEG = 4;
-    public static final int ATTACH_RIGHT_LEG = 5;
-    public static final int ATTACH_CAPE = 6;
+public final class PlayerItemModel {
+    private final int textureWidth;
+    private final int textureHeight;
+    private final boolean usePlayerTexture;
+    private final List<PlayerItemParser.ModelNode> roots;
+    private volatile BufferedImage textureImage;
+    private volatile int glTexture;
 
-    public PlayerItemModel(Dimension textureSize, boolean usePlayerTexture, PlayerItemRenderer[] modelRenderers)
-    {
-        this.textureSize = textureSize;
+    PlayerItemModel(int textureWidth, int textureHeight, boolean usePlayerTexture,
+                    List<PlayerItemParser.ModelNode> roots) {
+        this.textureWidth = textureWidth;
+        this.textureHeight = textureHeight;
         this.usePlayerTexture = usePlayerTexture;
-        this.modelRenderers = modelRenderers;
+        this.roots = List.copyOf(roots);
     }
 
-    public void render(ModelBiped modelBiped, AbstractClientPlayer player, float scale, float partialTicks)
-    {
-        TextureManager texturemanager = Config.getTextureManager();
+    boolean isUsePlayerTexture() {
+        return usePlayerTexture;
+    }
 
-        if (this.usePlayerTexture)
-        {
-            texturemanager.bindTexture(player.getLocationSkin());
+    void setTextureImage(BufferedImage image) {
+        this.textureImage = image;
+    }
+
+    void render(PlayerEntityModel model, AbstractClientPlayerEntity player, float scale) {
+        if (!usePlayerTexture && textureImage == null && glTexture == 0) return;
+        PlayerItemRenderer.setTextureSize(textureWidth, textureHeight);
+
+        if (usePlayerTexture) {
+            MinecraftClient.getInstance().getTextureManager().bindTexture(player.getSkinTexture());
+        } else {
+            bindCustomTexture();
         }
-        else if (this.textureLocation != null)
-        {
-            if (this.texture == null && this.textureImage != null)
-            {
-                this.texture = new DynamicTexture(this.textureImage);
-                Minecraft.getMinecraft().getTextureManager().loadTexture(this.textureLocation, this.texture);
+
+        for (PlayerItemParser.ModelNode root : roots) {
+            PlayerItemRenderer.render(root, model, player, scale);
+        }
+    }
+
+    private void bindCustomTexture() {
+        if (glTexture == 0) {
+            synchronized (this) {
+                if (glTexture == 0) {
+                    BufferedImage image = textureImage;
+                    if (image == null) return;
+                    int width = image.getWidth();
+                    int height = image.getHeight();
+                    ByteBuffer pixels = BufferUtils.createByteBuffer(width * height * 4);
+                    for (int y = height - 1; y >= 0; y--) {
+                        for (int x = 0; x < width; x++) {
+                            int argb = image.getRGB(x, y);
+                            pixels.put((byte) ((argb >> 16) & 255));
+                            pixels.put((byte) ((argb >> 8) & 255));
+                            pixels.put((byte) (argb & 255));
+                            pixels.put((byte) ((argb >> 24) & 255));
+                        }
+                    }
+                    pixels.flip();
+
+                    int texture = GL11.glGenTextures();
+                    GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture);
+                    GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
+                    GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
+                    GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, width, height, 0,
+                            GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, pixels);
+                    glTexture = texture;
+                    textureImage = null;
+                }
             }
-
-            texturemanager.bindTexture(this.textureLocation);
         }
-        else
-        {
-            texturemanager.bindTexture(this.locationMissing);
-        }
-
-        for (int i = 0; i < this.modelRenderers.length; ++i)
-        {
-            PlayerItemRenderer playeritemrenderer = this.modelRenderers[i];
-            GlStateManager.pushMatrix();
-
-            if (player.isSneaking())
-            {
-                GlStateManager.translate(0.0F, 0.2F, 0.0F);
-            }
-
-            playeritemrenderer.render(modelBiped, scale);
-            GlStateManager.popMatrix();
-        }
-    }
-
-    public static ModelRenderer getAttachModel(ModelBiped modelBiped, int attachTo)
-    {
-        switch (attachTo)
-        {
-            case 0:
-                return modelBiped.bipedBody;
-
-            case 1:
-                return modelBiped.bipedHead;
-
-            case 2:
-                return modelBiped.bipedLeftArm;
-
-            case 3:
-                return modelBiped.bipedRightArm;
-
-            case 4:
-                return modelBiped.bipedLeftLeg;
-
-            case 5:
-                return modelBiped.bipedRightLeg;
-
-            default:
-                return null;
-        }
-    }
-
-    public BufferedImage getTextureImage()
-    {
-        return this.textureImage;
-    }
-
-    public void setTextureImage(BufferedImage textureImage)
-    {
-        this.textureImage = textureImage;
-    }
-
-    public DynamicTexture getTexture()
-    {
-        return this.texture;
-    }
-
-    public ResourceLocation getTextureLocation()
-    {
-        return this.textureLocation;
-    }
-
-    public void setTextureLocation(ResourceLocation textureLocation)
-    {
-        this.textureLocation = textureLocation;
-    }
-
-    public boolean isUsePlayerTexture()
-    {
-        return this.usePlayerTexture;
+        if (glTexture != 0) GL11.glBindTexture(GL11.GL_TEXTURE_2D, glTexture);
     }
 }

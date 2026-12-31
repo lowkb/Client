@@ -1,12 +1,16 @@
 {
-    "required": true,
-    "package": "me.adam.client.mixins",
-    "compatibilityLevel": "JAVA_21",
-    "refmap": "client.refmap.json",
-    "client": [
-        "MinecraftMixin"
-    ],
-    "injectors": {
-        "defaultRequire": 1
-    }
+  "required": true,
+  "package": "me.adam.client.mixins",
+  "compatibilityLevel": "JAVA_21",
+  "refmap": "client.refmap.json",
+  "client": [
+    "MinecraftMixin",
+    "PlayerEntityRendererMixin",
+    "MobEntityRendererAccessor",
+    "BipedModelAccessor",
+    "ModelPartAccessor"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
 }

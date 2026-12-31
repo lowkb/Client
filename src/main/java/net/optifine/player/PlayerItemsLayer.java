@@ -1,74 +1,66 @@
 package net.optifine.player;
 
-import java.util.Map;
-import java.util.Set;
-import net.minecraft.client.entity.AbstractClientPlayer;
-import net.minecraft.client.model.ModelBiped;
-import net.minecraft.client.renderer.GlStateManager;
-import net.minecraft.client.renderer.entity.RenderPlayer;
-import net.minecraft.client.renderer.entity.layers.LayerRenderer;
-import net.minecraft.entity.EntityLivingBase;
-import net.minecraft.src.Config;
+import me.adam.client.mixins.MobEntityRendererAccessor;
+import net.minecraft.client.network.AbstractClientPlayerEntity;
+import net.minecraft.client.render.entity.PlayerEntityRenderer;
+import net.minecraft.client.render.entity.feature.FeatureRenderer;
+import net.minecraft.client.render.entity.model.PlayerEntityModel;
+import net.minecraft.entity.LivingEntity;
 
-public class PlayerItemsLayer implements LayerRenderer
-{
-    private RenderPlayer renderPlayer = null;
+import java.lang.reflect.Method;
+import java.util.List;
 
-    public PlayerItemsLayer(RenderPlayer renderPlayer)
-    {
-        this.renderPlayer = renderPlayer;
+public final class PlayerItemsLayer implements FeatureRenderer<AbstractClientPlayerEntity> {
+    private final PlayerEntityRenderer renderer;
+    private final Method modelGetter;
+
+    private PlayerItemsLayer(PlayerEntityRenderer renderer) {
+        this.renderer = renderer;
+        this.modelGetter = findModelGetter(renderer.getClass());
     }
 
-    public void doRenderLayer(EntityLivingBase entityLiving, float limbSwing, float limbSwingAmount, float partialTicks, float ticksExisted, float headYaw, float rotationPitch, float scale)
-    {
-        this.renderEquippedItems(entityLiving, scale, partialTicks);
+    public static void register(PlayerEntityRenderer renderer) {
+        @SuppressWarnings("unchecked")
+        List<Object> features = ((MobEntityRendererAccessor) (Object) renderer).client$getFeatures();
+        for (Object feature : features) {
+            if (feature instanceof PlayerItemsLayer) return;
+        }
+        features.add(new PlayerItemsLayer(renderer));
     }
 
-    protected void renderEquippedItems(EntityLivingBase entityLiving, float scale, float partialTicks)
-    {
-        if (Config.isShowCapes())
-        {
-            if (!entityLiving.isInvisible())
-            {
-                if (entityLiving instanceof AbstractClientPlayer)
-                {
-                    AbstractClientPlayer abstractclientplayer = (AbstractClientPlayer)entityLiving;
-                    GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
-                    GlStateManager.disableRescaleNormal();
-                    GlStateManager.enableCull();
-                    ModelBiped modelbiped = this.renderPlayer.getMainModel();
-                    PlayerConfigurations.renderPlayerItems(modelbiped, abstractclientplayer, scale, partialTicks);
-                    GlStateManager.disableCull();
-                }
+    @Override
+    public void method_4105(LivingEntity entity, float limbSwing, float limbSwingAmount,
+                            float tickDelta, float age, float headYaw, float headPitch, float scale) {
+        if (!(entity instanceof AbstractClientPlayerEntity player) || player.isInvisible() || modelGetter == null) return;
+        try {
+            Object value = modelGetter.invoke(renderer);
+            if (value instanceof PlayerEntityModel model) {
+                PlayerConfigurations.renderPlayerItems(model, player, scale);
             }
+        } catch (ReflectiveOperationException exception) {
+            throw new IllegalStateException("Could not obtain PlayerEntityModel for Player Items rendering", exception);
         }
     }
 
-    public boolean shouldCombineTextures()
-    {
+    @Override
+    public boolean method_4106() {
         return false;
     }
 
-    public static void register(Map renderPlayerMap)
-    {
-        Set set = renderPlayerMap.keySet();
-        boolean flag = false;
-
-        for (Object object : set)
-        {
-            Object object1 = renderPlayerMap.get(object);
-
-            if (object1 instanceof RenderPlayer)
-            {
-                RenderPlayer renderplayer = (RenderPlayer)object1;
-                renderplayer.addLayer(new PlayerItemsLayer(renderplayer));
-                flag = true;
+    private static Method findModelGetter(Class<?> type) {
+        for (Class<?> current = type; current != null; current = current.getSuperclass()) {
+            for (Method method : current.getDeclaredMethods()) {
+                if (method.getParameterCount() == 0
+                        && PlayerEntityModel.class.isAssignableFrom(method.getReturnType())) {
+                    try {
+                        method.setAccessible(true);
+                        return method;
+                    } catch (RuntimeException ignored) {
+                        // Try another matching accessor.
+                    }
+                }
             }
         }
-
-        if (!flag)
-        {
-            Config.warn("PlayerItemsLayer not registered");
-        }
+        return null;
     }
 }

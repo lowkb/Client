@@ -1,43 +1,28 @@
 package net.optifine.player;
 
-import net.minecraft.client.entity.AbstractClientPlayer;
-import net.minecraft.client.model.ModelBiped;
-import net.minecraft.src.Config;
+import java.util.List;
+import net.minecraft.client.render.entity.model.PlayerEntityModel;
+import net.minecraft.client.network.AbstractClientPlayerEntity;
 
-public class PlayerConfiguration
-{
-    private PlayerItemModel[] playerItemModels = new PlayerItemModel[0];
-    private boolean initialized = false;
+public final class PlayerConfiguration {
+    private volatile List<PlayerItemModel> models = List.of();
+    private volatile boolean initialized;
 
-    public void renderPlayerItems(ModelBiped modelBiped, AbstractClientPlayer player, float scale, float partialTicks)
-    {
-        if (this.initialized)
-        {
-            for (int i = 0; i < this.playerItemModels.length; ++i)
-            {
-                PlayerItemModel playeritemmodel = this.playerItemModels[i];
-                playeritemmodel.render(modelBiped, player, scale, partialTicks);
-            }
-        }
+    public void setModels(List<PlayerItemModel> models) {
+        this.models = List.copyOf(models);
+        this.initialized = true;
     }
 
-    public boolean isInitialized()
-    {
-        return this.initialized;
+    List<PlayerItemModel> getModels() {
+        return models;
     }
 
-    public void setInitialized(boolean initialized)
-    {
-        this.initialized = initialized;
+    public boolean isInitialized() {
+        return initialized;
     }
 
-    public PlayerItemModel[] getPlayerItemModels()
-    {
-        return this.playerItemModels;
-    }
-
-    public void addPlayerItemModel(PlayerItemModel playerItemModel)
-    {
-        this.playerItemModels = (PlayerItemModel[])((PlayerItemModel[])Config.addObjectToArray(this.playerItemModels, playerItemModel));
+    public void render(PlayerEntityModel model, AbstractClientPlayerEntity player, float scale) {
+        if (!initialized) return;
+        for (PlayerItemModel item : models) item.render(model, player, scale);
     }
 }
