@@ -6,7 +6,8 @@
   "client": [
     "MinecraftMixin",
     "PlayerEntityRendererMixin",
-    "LivingEntityFeatureAccess"
+    "LivingEntityFeatureAccess",
+    "CapeFeatureRendererMixin"
   ],
   "injectors": {
     "defaultRequire": 1
