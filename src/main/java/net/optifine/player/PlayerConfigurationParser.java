@@ -81,9 +81,10 @@ public final class PlayerConfigurationParser {
             throw new IllegalArgumentException("Player Item model must be a JSON object: " + modelPath);
         }
 
-        PlayerItemModel model = PlayerItemParser.parseItemModel(modelJson.getAsJsonObject());
+        String attachTo = string(item, "attachTo", "body");
+        PlayerItemModel model = PlayerItemParser.parseItemModel(modelJson.getAsJsonObject(), attachTo);
         if (!model.isUsePlayerTexture()) {
-            String texturePath = string(item, "texture", "items/" + type + "/users/" + playerName + ".png");
+            String texturePath = string(item, "texture", "cosmetics/" + attachTo + "/" + type + "/texture.png");
             if (!PlayerConfigurations.isValidRelativePath(texturePath)) {
                 throw new IllegalArgumentException("Invalid texture path: " + texturePath);
             }
