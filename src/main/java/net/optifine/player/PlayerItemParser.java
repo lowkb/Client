@@ -68,6 +68,129 @@ public final class PlayerItemParser {
         return new PlayerItemModel(textureSize[0], textureSize[1], usePlayerTexture, roots);
     }
 
+    /**
+     * Parses an OptiFine CEM entity model and adapts its entity parts to player
+     * model anchors. CEM models are rendered additively because this code runs
+     * as a player feature layer, not as a replacement entity renderer.
+     */
+    static CemModel parseCemModel(JsonObject object, boolean usePlayerTexture,
+                                  CemPartResolver resolver) throws Exception {
+        int[] textureSize = intArray(object.get("textureSize"), 2, null);
+        boolean hasRootTextureSize = textureSize != null;
+        if (textureSize == null) {
+            textureSize = new int[]{64, 32};
+        }
+        if (textureSize[0] <= 0 || textureSize[1] <= 0) {
+            throw new IllegalArgumentException("CEM textureSize must contain positive dimensions");
+        }
+
+        JsonElement modelsElement = object.get("models");
+        if (modelsElement == null || !modelsElement.isJsonArray()) {
+            throw new IllegalArgumentException("CEM JEM is missing models[]");
+        }
+
+        Map<String, JsonObject> bases = new HashMap<>();
+        List<ModelNode> roots = new ArrayList<>();
+        String texture = string(object, "texture", null);
+
+        for (JsonElement element : modelsElement.getAsJsonArray()) {
+            if (element == null || !element.isJsonObject()) {
+                throw new IllegalArgumentException("Invalid CEM model entry");
+            }
+
+            JsonObject model = mergeCemModel(element.getAsJsonObject(), bases, resolver);
+            if (model == null) {
+                continue;
+            }
+
+            if (!hasRootTextureSize) {
+                int[] partTextureSize = intArray(model.get("textureSize"), 2, null);
+                if (partTextureSize != null) {
+                    if (partTextureSize[0] <= 0 || partTextureSize[1] <= 0) {
+                        throw new IllegalArgumentException("CEM part textureSize must be positive");
+                    }
+                    textureSize = partTextureSize;
+                    hasRootTextureSize = true;
+                }
+            }
+
+            if (texture == null) {
+                texture = string(model, "texture", null);
+            }
+
+            String id = string(model, "id", null);
+            if (id != null && !id.isBlank() && !bases.containsKey(id)) {
+                bases.put(id, copy(model));
+            }
+
+            String part = string(model, "part", null);
+            int attachTo = parseCemPart(part);
+            if (attachTo < 0) {
+                LOGGER.warn("Skipping unsupported CEM player part '{}'", part);
+                continue;
+            }
+
+            ModelNode root = parseModelRenderer(model);
+            root.attachTo = attachTo;
+            root.scaleFactor = number(model, "scale", 1.0F);
+
+            if (!bool(model, "attach", true)) {
+                LOGGER.warn("CEM part '{}' uses attach=false; it will be rendered as an additive cosmetic", part);
+            }
+
+            JsonElement animations = model.get("animations");
+            if (animations != null && animations.isJsonArray() && !animations.getAsJsonArray().isEmpty()) {
+                LOGGER.warn("CEM animations are not supported yet; static geometry will be rendered for part '{}'", part);
+            }
+
+            roots.add(root);
+        }
+
+        return new CemModel(
+                new PlayerItemModel(textureSize[0], textureSize[1], usePlayerTexture, roots),
+                texture
+        );
+    }
+
+    private static JsonObject mergeCemModel(JsonObject source, Map<String, JsonObject> bases,
+                                            CemPartResolver resolver) throws Exception {
+        JsonObject merged = new JsonObject();
+
+        String baseId = string(source, "baseId", null);
+        if (baseId != null) {
+            JsonObject base = bases.get(baseId);
+            if (base == null) {
+                LOGGER.warn("CEM baseId not found: {}", baseId);
+                return null;
+            }
+            for (Map.Entry<String, JsonElement> entry : base.entrySet()) {
+                merged.add(entry.getKey(), copy(entry.getValue()));
+            }
+        }
+
+        String modelPath = string(source, "model", null);
+        if (modelPath != null) {
+            if (resolver == null) {
+                throw new IllegalArgumentException("CEM model references a JPM file but no resolver is available");
+            }
+            JsonObject partModel = resolver.load(modelPath);
+            if (partModel == null) {
+                throw new IllegalArgumentException("Could not load CEM part model: " + modelPath);
+            }
+            for (Map.Entry<String, JsonElement> entry : partModel.entrySet()) {
+                merged.add(entry.getKey(), copy(entry.getValue()));
+            }
+        }
+
+        for (Map.Entry<String, JsonElement> entry : source.entrySet()) {
+            if (!"baseId".equals(entry.getKey()) && !"model".equals(entry.getKey())) {
+                merged.add(entry.getKey(), copy(entry.getValue()));
+            }
+        }
+
+        return merged;
+    }
+
     private static ModelNode parseItemRenderer(JsonObject object, String defaultAttachTo) {
         String type = string(object, "type", null);
         if (!"ModelBox".equals(type)) {
@@ -226,7 +349,11 @@ public final class PlayerItemParser {
         box.depth = (int) coordinates[5];
         box.u = uv[0];
         box.v = uv[1];
-        box.sizeAdd = number(object, "sizeAdd", 0.0F);
+        float sizeAdd = number(object, "sizeAdd", 0.0F);
+        float[] sizesAdd = floatArray(object.get("sizesAdd"), 3, null);
+        box.sizeAddX = sizesAdd == null ? sizeAdd : sizesAdd[0];
+        box.sizeAddY = sizesAdd == null ? sizeAdd : sizesAdd[1];
+        box.sizeAddZ = sizesAdd == null ? sizeAdd : sizesAdd[2];
 
         String[] faceKeys = {"uvDown", "uvUp", "uvNorth", "uvSouth", "uvWest", "uvEast"};
         String[] aliases = {"", "", "uvFront", "uvBack", "uvLeft", "uvRight"};
@@ -276,6 +403,28 @@ public final class PlayerItemParser {
             throw new IllegalArgumentException("ModelSprite width and height must be positive");
         }
         return sprite;
+    }
+
+    private static int parseCemPart(String part) {
+        if (part == null) {
+            return -1;
+        }
+
+        String name = part.toLowerCase(Locale.ROOT);
+        return switch (name) {
+            case "body", "torso", "jacket", "bodywear", "arms", "tail", "mane", "hump",
+                    "back", "left_wing", "right_wing" -> 0;
+            case "head", "headwear", "headwear2", "hat", "ear", "nose", "jaw", "horn",
+                    "left_ear", "right_ear", "eyes" -> 1;
+            case "left_arm", "left_sleeve" -> 2;
+            case "right_arm", "right_sleeve" -> 3;
+            case "left_leg", "left_pants", "back_left_leg", "front_left_leg" -> 4;
+            case "right_leg", "right_pants", "back_right_leg", "front_right_leg" -> 5;
+            case "cloak", "cape" -> 0;
+            case "leg1", "leg3" -> 4;
+            case "leg2", "leg4" -> 5;
+            default -> -1;
+        };
     }
 
     private static int parseAttach(String attach) {
@@ -365,6 +514,21 @@ public final class PlayerItemParser {
         return result;
     }
 
+    @FunctionalInterface
+    interface CemPartResolver {
+        JsonObject load(String path) throws Exception;
+    }
+
+    static final class CemModel {
+        final PlayerItemModel model;
+        final String texture;
+
+        CemModel(PlayerItemModel model, String texture) {
+            this.model = model;
+            this.texture = texture;
+        }
+    }
+
     static final class ModelNode {
         int attachTo;
         float scaleFactor = 1.0F;
@@ -384,7 +548,9 @@ public final class PlayerItemParser {
         int width;
         int height;
         int depth;
-        float sizeAdd;
+        float sizeAddX;
+        float sizeAddY;
+        float sizeAddZ;
         int u;
         int v;
         final int[][] faceUv = new int[6][];
