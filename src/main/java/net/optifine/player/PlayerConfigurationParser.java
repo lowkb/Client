@@ -55,6 +55,10 @@ public final class PlayerConfigurationParser {
         return configuration;
     }
 
+    static List<PlayerItemModel> models(PlayerConfiguration configuration) {
+        return configuration.getModels();
+    }
+
     private static void parseItem(String playerName, JsonObject item, List<PlayerItemModel> models) throws Exception {
         if (!bool(item, "active", true)) {
             return;
@@ -93,7 +97,7 @@ public final class PlayerConfigurationParser {
                     LOGGER.warn("Unsupported Player Items texture {}, using red wool fallback", texturePath);
                 }
             } catch (Exception exception) {
-                // Current OptiFine Player Items behavior uses red wool when a texture is unavailable.
+                // OptiFine uses its missing-texture wool when the item's texture is unavailable.
                 LOGGER.warn("Could not load Player Items texture {}, using red wool fallback: {}",
                         texturePath, exception.toString());
             }
