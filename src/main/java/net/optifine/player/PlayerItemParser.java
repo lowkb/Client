@@ -124,7 +124,9 @@ public final class PlayerItemParser {
             }
 
             String part = string(model, "part", defaultPart);
-            int attachTo = parseCemPart(part);
+            int attachTo = "root".equalsIgnoreCase(part)
+                    ? parseCemPart(defaultPart)
+                    : parseCemPart(part);
             if (attachTo < 0) {
                 throw new IllegalArgumentException("Unsupported CEM player part: " + part);
             }
@@ -339,7 +341,7 @@ public final class PlayerItemParser {
         box.x = coordinates[0];
         box.y = coordinates[1];
         box.z = coordinates[2];
-        // OptiFine 1.8.x passes the dimensions to ModelRenderer.addBox as ints.
+        // Preserve fractional CEM dimensions instead of truncating them.
         box.width = coordinates[3];
         box.height = coordinates[4];
         box.depth = coordinates[5];
