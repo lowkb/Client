@@ -138,7 +138,7 @@ public final class PlayerItemParser {
             }
 
             JsonElement animations = model.get("animations");
-            if (animations != null && animations.isJsonArray() && !animations.getAsJsonArray().isEmpty()) {
+            if (animations != null && animations.isJsonArray() && animations.getAsJsonArray().size() > 0) {
                 LOGGER.warn("CEM animations are not supported yet; static geometry will be rendered for part '{}'", part);
             }
 
