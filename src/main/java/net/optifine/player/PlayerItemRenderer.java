@@ -89,13 +89,13 @@ final class PlayerItemRenderer {
         // ModelBox mirrors its X bounds and reverses every TexturedQuad
         // when ModelRenderer.mirror is enabled by mirrorTexture="u".
         float x1 = (node.mirrorU
-                ? box.x + box.width + box.sizeAddX
-                : box.x - box.sizeAddX) * scale;
+                ? box.x + box.width + box.sizeAddXX
+                : box.x - box.sizeAddXX) * scale;
         float y1 = (box.y - box.sizeAddY) * scale;
         float z1 = (box.z - box.sizeAddZ) * scale;
         float x2 = (node.mirrorU
-                ? box.x - box.sizeAdd
-                : box.x + box.width + box.sizeAdd) * scale;
+                ? box.x - box.sizeAddX
+                : box.x + box.width + box.sizeAddX) * scale;
         float y2 = (box.y + box.height + box.sizeAddY) * scale;
         float z2 = (box.z + box.depth + box.sizeAddZ) * scale;
 
