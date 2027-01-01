@@ -24,6 +24,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 final class PlayerCapeTexture {
     private static final int MAX_DIMENSION = 2048;
     private static final int MAX_FRAMES = 256;
+    private static final long MAX_TOTAL_FRAME_PIXELS = 32_000_000L;
     private static final ConcurrentLinkedQueue<Integer> DELETE_QUEUE = new ConcurrentLinkedQueue<>();
 
     private final BufferedImage[] frames;
@@ -121,6 +122,10 @@ final class PlayerCapeTexture {
                 canvasWidth = nextPowerOfTwo(canvasWidth);
                 canvasHeight = nextPowerOfTwo(canvasHeight);
                 validateDimensions(canvasWidth, canvasHeight);
+                long totalFramePixels = (long) canvasWidth * canvasHeight * imageCount;
+                if (totalFramePixels > MAX_TOTAL_FRAME_PIXELS) {
+                    throw new IOException("Animated cape expands to too many pixels: " + totalFramePixels);
+                }
 
                 BufferedImage canvas = new BufferedImage(
                         canvasWidth, canvasHeight, BufferedImage.TYPE_INT_ARGB);
@@ -136,13 +141,13 @@ final class PlayerCapeTexture {
                                     previousInfo.width, previousInfo.height);
                         } else if ("restoreToPrevious".equals(previousInfo.disposal)
                                 && restoreSnapshot != null) {
-                            canvas = copy(canvas, restoreSnapshot);
+                            canvas = copy(restoreSnapshot);
                         }
                     }
 
                     FrameInfo current = info.get(i);
                     BufferedImage beforeFrame =
-                            "restoreToPrevious".equals(current.disposal) ? copy(canvas, canvas) : null;
+                            "restoreToPrevious".equals(current.disposal) ? copy(canvas) : null;
 
                     BufferedImage image = reader.read(i);
                     int left = current.left;
@@ -161,7 +166,7 @@ final class PlayerCapeTexture {
                         graphics.dispose();
                     }
 
-                    frames.add(copy(canvas, canvas));
+                    frames.add(copy(canvas));
                     delays.add(current.delayMillis);
                     previousInfo = current;
                     restoreSnapshot = beforeFrame;
@@ -262,9 +267,9 @@ final class PlayerCapeTexture {
         return canvas;
     }
 
-    private static BufferedImage copy(BufferedImage destination, BufferedImage source) {
+    private static BufferedImage copy(BufferedImage source) {
         BufferedImage result = new BufferedImage(
-                destination.getWidth(), destination.getHeight(), BufferedImage.TYPE_INT_ARGB);
+                source.getWidth(), source.getHeight(), BufferedImage.TYPE_INT_ARGB);
         Graphics2D graphics = result.createGraphics();
         try {
             graphics.setComposite(AlphaComposite.Src);
