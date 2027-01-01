@@ -56,7 +56,8 @@ async function getPlayerCosmetics() {
 
       const cosmeticDirectory = path.join(slotDirectory, entry.name);
       const modelFile = path.join(cosmeticDirectory, 'model.cfg');
-      if (!(await fileExists(modelFile))) continue;
+      const cemModelFile = path.join(cosmeticDirectory, 'model.jem');
+      if (!(await fileExists(modelFile)) || await fileExists(cemModelFile)) continue;
 
       const item = {
         type: entry.name,
