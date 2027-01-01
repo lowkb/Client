@@ -86,10 +86,16 @@ final class PlayerItemRenderer {
     }
 
     private static void renderBox(PlayerItemParser.ModelBox box, PlayerItemParser.ModelNode node, float scale) {
-        float x1 = (box.x - box.sizeAdd) * scale;
+        // ModelBox mirrors its X bounds and reverses every TexturedQuad
+        // when ModelRenderer.mirror is enabled by mirrorTexture="u".
+        float x1 = (node.mirrorU
+                ? box.x + box.width + box.sizeAdd
+                : box.x - box.sizeAdd) * scale;
         float y1 = (box.y - box.sizeAdd) * scale;
         float z1 = (box.z - box.sizeAdd) * scale;
-        float x2 = (box.x + box.width + box.sizeAdd) * scale;
+        float x2 = (node.mirrorU
+                ? box.x - box.sizeAdd
+                : box.x + box.width + box.sizeAdd) * scale;
         float y2 = (box.y + box.height + box.sizeAdd) * scale;
         float z2 = (box.z + box.depth + box.sizeAdd) * scale;
 
@@ -144,17 +150,6 @@ final class PlayerItemRenderer {
             u1 = faceUv[2];
             v1 = faceUv[3];
         }
-        if (node.mirrorU) {
-            float swap = u0;
-            u0 = u1;
-            u1 = swap;
-        }
-        if (node.mirrorV) {
-            float swap = v0;
-            v0 = v1;
-            v1 = swap;
-        }
-
         float[][] tex = {
                 {u1 / textureWidth, v0 / textureHeight},
                 {u0 / textureWidth, v0 / textureHeight},
@@ -162,7 +157,19 @@ final class PlayerItemRenderer {
                 {u1 / textureWidth, v1 / textureHeight}
         };
 
-        drawQuad(vertices, tex, nx, ny, nz);
+        // ModelBox.flipFace() reverses both vertex/UV pairs and therefore
+        // reverses the computed face normal. mirrorV is only used by ModelSprite.
+        if (node.mirrorU) {
+            float[][] reversedVertices = {
+                    vertices[3], vertices[2], vertices[1], vertices[0]
+            };
+            float[][] reversedTex = {
+                    tex[3], tex[2], tex[1], tex[0]
+            };
+            drawQuad(reversedVertices, reversedTex, -nx, -ny, -nz);
+        } else {
+            drawQuad(vertices, tex, nx, ny, nz);
+        }
     }
 
     /**
