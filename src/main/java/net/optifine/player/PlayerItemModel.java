@@ -10,10 +10,14 @@ import org.lwjgl.opengl.GL11;
 import java.awt.image.BufferedImage;
 import java.nio.ByteBuffer;
 import java.util.List;
+import java.util.concurrent.ConcurrentLinkedQueue;
 
 public final class PlayerItemModel {
     private static final Identifier MISSING_TEXTURE =
             new Identifier("textures/blocks/wool_colored_red.png");
+    private static final long MAX_TEXTURE_PIXELS = 16_777_216L;
+    private static final ConcurrentLinkedQueue<Integer> TEXTURES_TO_DELETE =
+            new ConcurrentLinkedQueue<>();
 
     private final int textureWidth;
     private final int textureHeight;
@@ -39,10 +43,28 @@ public final class PlayerItemModel {
         this.textureImage = image;
     }
 
+    synchronized void dispose() {
+        int texture = glTexture;
+        glTexture = 0;
+        if (texture != 0) {
+            // GL calls must happen on the render thread; the next render drains this queue.
+            TEXTURES_TO_DELETE.add(texture);
+        }
+    }
+
+    private static void deletePendingTextures() {
+        Integer texture;
+        while ((texture = TEXTURES_TO_DELETE.poll()) != null) {
+            GL11.glDeleteTextures(texture);
+        }
+    }
+
     void render(PlayerEntityModel model, AbstractClientPlayerEntity player, float scale) {
         if (roots.isEmpty()) {
             return;
         }
+
+        deletePendingTextures();
 
         // Do not leak texture bindings or current color into the next feature layer.
         GL11.glPushAttrib(GL11.GL_TEXTURE_BIT | GL11.GL_CURRENT_BIT);
@@ -93,12 +115,14 @@ public final class PlayerItemModel {
 
                     int width = image.getWidth();
                     int height = image.getHeight();
-                    if (width <= 0 || height <= 0) {
+                    long pixelCount = (long) width * (long) height;
+                    if (width <= 0 || height <= 0 || pixelCount > MAX_TEXTURE_PIXELS) {
+                        textureImage = null;
                         bindMissingTexture();
                         return;
                     }
 
-                    ByteBuffer pixels = BufferUtils.createByteBuffer(width * height * 4);
+                    ByteBuffer pixels = BufferUtils.createByteBuffer((int) (pixelCount * 4L));
                     // Match Minecraft's texture upload convention (bottom row first).
                     for (int y = height - 1; y >= 0; y--) {
                         for (int x = 0; x < width; x++) {
@@ -117,14 +141,19 @@ public final class PlayerItemModel {
                         return;
                     }
 
-                    GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture);
-                    GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, 1);
-                    GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
-                    GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
-                    GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL11.GL_CLAMP);
-                    GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL11.GL_CLAMP);
-                    GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, width, height, 0,
-                            GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, pixels);
+                    int oldUnpackAlignment = GL11.glGetInteger(GL11.GL_UNPACK_ALIGNMENT);
+                    try {
+                        GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture);
+                        GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, 1);
+                        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
+                        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
+                        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL11.GL_CLAMP);
+                        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL11.GL_CLAMP);
+                        GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, width, height, 0,
+                                GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, pixels);
+                    } finally {
+                        GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, oldUnpackAlignment);
+                    }
 
                     glTexture = texture;
                     textureImage = null;
