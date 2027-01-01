@@ -152,6 +152,9 @@ public final class PlayerCapeManager {
     }
 
     private static final class CapeMotion {
+        private static final long TICK_NANOS = 50_000_000L;
+        private static final Map<Integer, CapeMotionState> FALLBACK_STATES = new ConcurrentHashMap<>();
+
         final float verticalSwing;
         final float forwardSwing;
         final float sideSwing;
@@ -165,19 +168,66 @@ public final class PlayerCapeManager {
         static CapeMotion calculate(AbstractClientPlayerEntity player, float tickDelta) {
             PlayerFields fields = PlayerFields.forClass(player.getClass());
 
-            double previousChasingX = fields.readDouble(fields.previousChasingX, player, 0.0D);
-            double previousChasingY = fields.readDouble(fields.previousChasingY, player, 0.0D);
-            double previousChasingZ = fields.readDouble(fields.previousChasingZ, player, 0.0D);
-            double chasingX = fields.readDouble(fields.chasingX, player, previousChasingX);
-            double chasingY = fields.readDouble(fields.chasingY, player, previousChasingY);
-            double chasingZ = fields.readDouble(fields.chasingZ, player, previousChasingZ);
+            double previousChasingX;
+            double previousChasingY;
+            double previousChasingZ;
+            double chasingX;
+            double chasingY;
+            double chasingZ;
+            double previousX;
+            double previousY;
+            double previousZ;
+            double x;
+            double y;
+            double z;
+            float previousBodyYaw;
+            float bodyYaw;
 
-            double previousX = fields.readDouble(fields.previousX, player, 0.0D);
-            double previousY = fields.readDouble(fields.previousY, player, 0.0D);
-            double previousZ = fields.readDouble(fields.previousZ, player, 0.0D);
-            double x = fields.readDouble(fields.x, player, previousX);
-            double y = fields.readDouble(fields.y, player, previousY);
-            double z = fields.readDouble(fields.z, player, previousZ);
+            if (fields.hasVanillaCapeFields()) {
+                // Use the same values read by Minecraft 1.8.9 LayerCape.
+                chasingX = fields.readDouble(fields.chasingX, player, 0.0D);
+                chasingY = fields.readDouble(fields.chasingY, player, 0.0D);
+                chasingZ = fields.readDouble(fields.chasingZ, player, 0.0D);
+                previousChasingX = fields.readDouble(fields.previousChasingX, player, chasingX);
+                previousChasingY = fields.readDouble(fields.previousChasingY, player, chasingY);
+                previousChasingZ = fields.readDouble(fields.previousChasingZ, player, chasingZ);
+
+                x = fields.readDouble(fields.x, player, 0.0D);
+                y = fields.readDouble(fields.y, player, 0.0D);
+                z = fields.readDouble(fields.z, player, 0.0D);
+                previousX = fields.readDouble(fields.previousX, player, x);
+                previousY = fields.readDouble(fields.previousY, player, y);
+                previousZ = fields.readDouble(fields.previousZ, player, z);
+
+                bodyYaw = fields.readFloat(fields.bodyYaw, player,
+                        fields.readFloat(fields.yaw, player, 0.0F));
+                previousBodyYaw = fields.readFloat(fields.previousBodyYaw, player, bodyYaw);
+            } else {
+                // Some Legacy Fabric/Yarn builds leave the old cape fields unmapped.
+                // Keep the original 1.8.x smoothing (25% toward the player each tick)
+                // rather than rendering a custom cape that remains permanently rigid.
+                double[] position = fields.getPosition(player);
+                float currentYaw = fields.readFloat(fields.bodyYaw, player,
+                        fields.readFloat(fields.yaw, player, 0.0F));
+                CapeMotionState state = FALLBACK_STATES.computeIfAbsent(
+                        System.identityHashCode(player), ignored -> new CapeMotionState());
+                state.update(position[0], position[1], position[2], currentYaw, System.nanoTime());
+
+                previousChasingX = state.previousChasingX;
+                previousChasingY = state.previousChasingY;
+                previousChasingZ = state.previousChasingZ;
+                chasingX = state.chasingX;
+                chasingY = state.chasingY;
+                chasingZ = state.chasingZ;
+                previousX = state.previousX;
+                previousY = state.previousY;
+                previousZ = state.previousZ;
+                x = state.x;
+                y = state.y;
+                z = state.z;
+                previousBodyYaw = state.previousYaw;
+                bodyYaw = state.yaw;
+            }
 
             double relativeX = previousChasingX + (chasingX - previousChasingX) * tickDelta
                     - (previousX + (x - previousX) * tickDelta);
@@ -186,9 +236,6 @@ public final class PlayerCapeManager {
             double relativeZ = previousChasingZ + (chasingZ - previousChasingZ) * tickDelta
                     - (previousZ + (z - previousZ) * tickDelta);
 
-            float previousBodyYaw = fields.readFloat(fields.previousBodyYaw, player, 0.0F);
-            float bodyYaw = fields.readFloat(fields.bodyYaw, player,
-                    fields.readFloat(fields.yaw, player, previousBodyYaw));
             float interpolatedBodyYaw = previousBodyYaw + (bodyYaw - previousBodyYaw) * tickDelta;
             double sinYaw = Math.sin(interpolatedBodyYaw * 0.017453292F);
             double minusCosYaw = -Math.cos(interpolatedBodyYaw * 0.017453292F);
@@ -218,6 +265,66 @@ public final class PlayerCapeManager {
 
         private static float clamp(float value, float min, float max) {
             return Math.max(min, Math.min(max, value));
+        }
+    }
+
+    private static final class CapeMotionState {
+        double previousX;
+        double previousY;
+        double previousZ;
+        double x;
+        double y;
+        double z;
+        double previousChasingX;
+        double previousChasingY;
+        double previousChasingZ;
+        double chasingX;
+        double chasingY;
+        double chasingZ;
+        float previousYaw;
+        float yaw;
+        long lastUpdateNanos;
+        boolean initialized;
+
+        synchronized void update(double x, double y, double z, float yaw, long now) {
+            if (!initialized) {
+                this.previousX = this.x = x;
+                this.previousY = this.y = y;
+                this.previousZ = this.z = z;
+                this.previousChasingX = this.chasingX = x;
+                this.previousChasingY = this.chasingY = y;
+                this.previousChasingZ = this.chasingZ = z;
+                this.previousYaw = this.yaw = yaw;
+                this.lastUpdateNanos = now;
+                this.initialized = true;
+                return;
+            }
+
+            long elapsedTicks = (now - lastUpdateNanos) / 50_000_000L;
+            if (elapsedTicks <= 0L) {
+                return;
+            }
+
+            int steps = (int) Math.min(elapsedTicks, 20L);
+            for (int i = 0; i < steps; i++) {
+                previousX = this.x;
+                previousY = this.y;
+                previousZ = this.z;
+                this.x = x;
+                this.y = y;
+                this.z = z;
+
+                previousChasingX = chasingX;
+                previousChasingY = chasingY;
+                previousChasingZ = chasingZ;
+                chasingX += (this.x - chasingX) * 0.25D;
+                chasingY += (this.y - chasingY) * 0.25D;
+                chasingZ += (this.z - chasingZ) * 0.25D;
+
+                previousYaw = this.yaw;
+                this.yaw = yaw;
+            }
+            lastUpdateNanos = now;
         }
     }
 
@@ -288,6 +395,38 @@ public final class PlayerCapeManager {
 
         static PlayerFields forClass(Class<?> type) {
             return CACHE.computeIfAbsent(type, PlayerFields::new);
+        }
+
+        boolean hasVanillaCapeFields() {
+            return previousChasingX != null && previousChasingY != null && previousChasingZ != null
+                    && chasingX != null && chasingY != null && chasingZ != null
+                    && previousX != null && previousY != null && previousZ != null
+                    && x != null && y != null && z != null
+                    && previousBodyYaw != null && bodyYaw != null;
+        }
+
+        double[] getPosition(AbstractClientPlayerEntity player) {
+            double currentX = readDouble(x, player, Double.NaN);
+            double currentY = readDouble(y, player, Double.NaN);
+            double currentZ = readDouble(z, player, Double.NaN);
+            if (Double.isFinite(currentX) && Double.isFinite(currentY) && Double.isFinite(currentZ)) {
+                return new double[]{currentX, currentY, currentZ};
+            }
+
+            Object box = player.getBoundingBox();
+            if (box != null) {
+                double minX = readDouble(findField(box.getClass(), "x1", "minX"), box, Double.NaN);
+                double minY = readDouble(findField(box.getClass(), "y1", "minY"), box, Double.NaN);
+                double minZ = readDouble(findField(box.getClass(), "z1", "minZ"), box, Double.NaN);
+                double maxX = readDouble(findField(box.getClass(), "x2", "maxX"), box, Double.NaN);
+                double maxZ = readDouble(findField(box.getClass(), "z2", "maxZ"), box, Double.NaN);
+                if (Double.isFinite(minX) && Double.isFinite(minY) && Double.isFinite(minZ)
+                        && Double.isFinite(maxX) && Double.isFinite(maxZ)) {
+                    return new double[]{(minX + maxX) * 0.5D, minY, (minZ + maxZ) * 0.5D};
+                }
+            }
+
+            return new double[]{0.0D, 0.0D, 0.0D};
         }
 
         double readDouble(Field field, Object instance, double fallback) {
