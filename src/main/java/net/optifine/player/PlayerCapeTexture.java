@@ -149,7 +149,7 @@ final class PlayerCapeTexture {
                         canvasWidth, canvasHeight, BufferedImage.TYPE_INT_ARGB);
                 BufferedImage restoreSnapshot = null;
                 FrameInfo previousInfo = null;
-                List<BufferedImage> frames = new ArrayList<>(count);
+                List<BufferedImage> decodedFrames = new ArrayList<>(count);
                 List<Integer> delays = new ArrayList<>(count);
 
                 for (int i = 0; i < count; i++) {
@@ -184,12 +184,34 @@ final class PlayerCapeTexture {
                         graphics.dispose();
                     }
 
-                    // Keep the entire atlas intact. Only its overall resolution
-                    // is changed; UV regions are never copied or rearranged.
-                    frames.add(resampleAtlas(canvas, atlasWidth, atlasHeight));
+                    // Keep the composited source frames until a common content
+                    // crop has been calculated for the complete animation.
+                    decodedFrames.add(copy(canvas));
                     delays.add(current.delayMillis);
                     previousInfo = current;
                     restoreSnapshot = beforeFrame;
+                }
+
+                List<BufferedImage> frames = new ArrayList<>(count);
+                if (isStandardCapeAtlas(canvasWidth, canvasHeight)) {
+                    // A real OptiFine cape atlas already contains all six faces
+                    // in the expected 2:1 layout. Preserve that layout.
+                    for (BufferedImage frame : decodedFrames) {
+                        frames.add(resampleAtlas(frame, atlasWidth, atlasHeight));
+                    }
+                } else {
+                    // A normal picture/GIF is artwork for the cape's two broad
+                    // faces, not a pre-arranged OptiFine atlas. Find its actual
+                    // artwork bounds relative to the background, then use one
+                    // fixed crop for every frame so the animation cannot jitter.
+                    ImageBounds artworkBounds = findArtworkBounds(decodedFrames);
+                    artworkBounds = fitBoundsToAspect(
+                            artworkBounds, 10.0D / 16.0D, canvasWidth, canvasHeight);
+
+                    for (BufferedImage frame : decodedFrames) {
+                        frames.add(createArtworkAtlas(
+                                frame, artworkBounds, atlasWidth, atlasHeight, atlasScale));
+                    }
                 }
 
                 return new PlayerCapeTexture(frames, delays);
@@ -197,6 +219,131 @@ final class PlayerCapeTexture {
                 reader.dispose();
             }
         }
+    }
+
+    private static boolean isStandardCapeAtlas(int width, int height) {
+        return Math.abs(width / (double) height - 2.0D) <= 0.02D;
+    }
+
+    private static ImageBounds findArtworkBounds(List<BufferedImage> frames) {
+        BufferedImage first = frames.get(0);
+        int background = first.getRGB(0, 0);
+        int backgroundRed = (background >>> 16) & 255;
+        int backgroundGreen = (background >>> 8) & 255;
+        int backgroundBlue = background & 255;
+
+        int minX = first.getWidth();
+        int minY = first.getHeight();
+        int maxX = -1;
+        int maxY = -1;
+
+        // A small color-distance threshold ignores compression/antialiasing
+        // noise around a solid background while retaining grey and white art.
+        final int threshold = 16;
+
+        for (BufferedImage frame : frames) {
+            for (int y = 0; y < frame.getHeight(); y++) {
+                for (int x = 0; x < frame.getWidth(); x++) {
+                    int argb = frame.getRGB(x, y);
+                    int alpha = (argb >>> 24) & 255;
+                    if (alpha == 0) {
+                        continue;
+                    }
+
+                    int red = (argb >>> 16) & 255;
+                    int green = (argb >>> 8) & 255;
+                    int blue = argb & 255;
+
+                    int distance = Math.max(
+                            Math.abs(red - backgroundRed),
+                            Math.max(Math.abs(green - backgroundGreen),
+                                    Math.abs(blue - backgroundBlue)));
+
+                    if (distance > threshold) {
+                        minX = Math.min(minX, x);
+                        minY = Math.min(minY, y);
+                        maxX = Math.max(maxX, x);
+                        maxY = Math.max(maxY, y);
+                    }
+                }
+            }
+        }
+
+        // Completely uniform images have no detectable foreground. In that
+        // case, use the whole image rather than returning an invalid crop.
+        if (maxX < minX || maxY < minY) {
+            return new ImageBounds(0, 0, first.getWidth(), first.getHeight());
+        }
+
+        return new ImageBounds(minX, minY, maxX + 1, maxY + 1);
+    }
+
+    private static ImageBounds fitBoundsToAspect(ImageBounds bounds,
+                                                 double targetAspect,
+                                                 int sourceWidth,
+                                                 int sourceHeight) {
+        int left = bounds.left;
+        int top = bounds.top;
+        int right = bounds.right;
+        int bottom = bounds.bottom;
+
+        int width = right - left;
+        int height = bottom - top;
+        double aspect = width / (double) height;
+
+        if (aspect > targetAspect) {
+            int targetWidth = Math.max(1, (int) Math.round(height * targetAspect));
+            int crop = width - targetWidth;
+            left += crop / 2;
+            right = left + targetWidth;
+        } else if (aspect < targetAspect) {
+            int targetHeight = Math.max(1, (int) Math.round(width / targetAspect));
+            int crop = height - targetHeight;
+            top += crop / 2;
+            bottom = top + targetHeight;
+        }
+
+        left = Math.max(0, Math.min(sourceWidth - 1, left));
+        top = Math.max(0, Math.min(sourceHeight - 1, top));
+        right = Math.max(left + 1, Math.min(sourceWidth, right));
+        bottom = Math.max(top + 1, Math.min(sourceHeight, bottom));
+
+        return new ImageBounds(left, top, right, bottom);
+    }
+
+    private static BufferedImage createArtworkAtlas(BufferedImage source,
+                                                    ImageBounds bounds,
+                                                    int atlasWidth,
+                                                    int atlasHeight,
+                                                    int scale) {
+        BufferedImage result = new BufferedImage(
+                atlasWidth, atlasHeight, BufferedImage.TYPE_INT_ARGB);
+
+        int faceWidth = 10 * scale;
+        int faceHeight = 16 * scale;
+        BufferedImage artwork = source.getSubimage(
+                bounds.left, bounds.top,
+                bounds.right - bounds.left,
+                bounds.bottom - bounds.top);
+
+        Graphics2D graphics = result.createGraphics();
+        try {
+            graphics.setComposite(AlphaComposite.Src);
+            graphics.setRenderingHint(
+                    RenderingHints.KEY_INTERPOLATION,
+                    artwork.getWidth() > faceWidth || artwork.getHeight() > faceHeight
+                            ? RenderingHints.VALUE_INTERPOLATION_BILINEAR
+                            : RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+
+            // ModelBox UVs for the front and back faces are [1,1]-[11,17]
+            // and [12,1]-[22,17] in the standard 64x32 cape atlas.
+            graphics.drawImage(artwork, scale, scale, faceWidth, faceHeight, null);
+            graphics.drawImage(artwork, 12 * scale, scale, faceWidth, faceHeight, null);
+        } finally {
+            graphics.dispose();
+        }
+
+        return result;
     }
 
     private static BufferedImage resampleAtlas(BufferedImage source,
@@ -400,6 +547,20 @@ final class PlayerCapeTexture {
             return Integer.parseInt(attribute(node, name, Integer.toString(fallback)));
         } catch (NumberFormatException ignored) {
             return fallback;
+        }
+    }
+
+    private static final class ImageBounds {
+        final int left;
+        final int top;
+        final int right;
+        final int bottom;
+
+        private ImageBounds(int left, int top, int right, int bottom) {
+            this.left = left;
+            this.top = top;
+            this.right = right;
+            this.bottom = bottom;
         }
     }
 
