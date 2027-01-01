@@ -86,19 +86,21 @@ public final class PlayerCapeManager {
             GL11.glRotatef(-motion.sideSwing / 2.0F, 0.0F, 1.0F, 0.0F);
             GL11.glRotatef(180.0F, 0.0F, 1.0F, 0.0F);
 
-            renderCapeModel(modelScale);
+            renderCapeModel(player.isSneaking());
         } finally {
             GL11.glPopMatrix();
             GL11.glPopAttrib();
         }
     }
 
-    private static void renderCapeModel(float scale) {
+    private static void renderCapeModel(boolean sneaking) {
         // ModelPlayer.bipedCape: ModelBox(-5, 0, -1, 10, 16, 1), texture 64x32.
+        // ModelPlayer.setRotationAngles moves the cape pivot down by 2 model units when sneaking.
+        float scale = 0.0625F;
         float x1 = -5.0F * scale;
         float x2 = 5.0F * scale;
-        float y1 = 0.0F;
-        float y2 = 16.0F * scale;
+        float y1 = (sneaking ? 2.0F : 0.0F) * scale;
+        float y2 = (16.0F + (sneaking ? 2.0F : 0.0F)) * scale;
         float z1 = -1.0F * scale;
         float z2 = 0.0F;
 
@@ -264,7 +266,8 @@ public final class PlayerCapeManager {
             z = findField(type, "posZ", "field_70161_v", "z");
 
             previousBodyYaw = findField(type,
-                    "prevRenderYawOffset", "field_70760_ar", "prevBodyYaw");
+                    "prevRenderYawOffset", "field_70760_ar", "prevBodyYaw",
+                    "prevRotationYaw", "prevYaw");
             bodyYaw = findField(type, "renderYawOffset", "field_70761_aq", "bodyYaw");
             yaw = findField(type, "rotationYaw", "field_70177_z", "yaw");
             previousCameraYaw = findField(type, "prevCameraYaw", "field_71107_bF");
