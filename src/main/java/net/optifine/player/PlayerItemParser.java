@@ -4,124 +4,280 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 public final class PlayerItemParser {
-    private PlayerItemParser() {}
+    private static final Logger LOGGER = LogManager.getLogger("Client/PlayerItems");
+
+    private PlayerItemParser() {
+    }
 
     public static PlayerItemModel parseItemModel(JsonObject object) {
-        String type = string(object, "type", "");
-        if (!"PlayerItem".equals(type)) throw new IllegalArgumentException("Unsupported Player Items model type: " + type);
+        if (!"PlayerItem".equals(string(object, "type", null))) {
+            throw new IllegalArgumentException("Expected PlayerItem model type");
+        }
 
-        int[] textureSize = intArray(object.get("textureSize"), 2, new int[]{64, 32});
-        if (textureSize[0] <= 0 || textureSize[1] <= 0) throw new IllegalArgumentException("Invalid textureSize");
+        int[] textureSize = intArray(object.get("textureSize"), 2, null);
+        if (textureSize == null || textureSize[0] <= 0 || textureSize[1] <= 0) {
+            throw new IllegalArgumentException("PlayerItem requires a valid textureSize[width, height]");
+        }
 
         boolean usePlayerTexture = bool(object, "usePlayerTexture", false);
-        JsonArray modelArray = object.getAsJsonArray("models");
-        if (modelArray == null) throw new IllegalArgumentException("PlayerItem model is missing models[]");
+        JsonElement modelsElement = object.get("models");
+        if (modelsElement == null || !modelsElement.isJsonArray()) {
+            throw new IllegalArgumentException("PlayerItem model is missing models[]");
+        }
 
         Map<String, JsonObject> bases = new HashMap<>();
         List<ModelNode> roots = new ArrayList<>();
-        for (JsonElement element : modelArray) {
-            if (!element.isJsonObject()) continue;
-            JsonObject model = mergeBase(element.getAsJsonObject(), bases);
+        JsonArray models = modelsElement.getAsJsonArray();
+
+        for (JsonElement element : models) {
+            if (element == null || !element.isJsonObject()) {
+                continue;
+            }
+
+            JsonObject source = element.getAsJsonObject();
+            JsonObject model = mergeBase(source, bases);
+            if (model == null) {
+                continue;
+            }
+
             String id = string(model, "id", null);
-            if (id != null && !id.isBlank()) bases.putIfAbsent(id, copy(model));
-            roots.add(parseNode(model, true));
+            if (id != null && !id.isBlank() && !bases.containsKey(id)) {
+                bases.put(id, copy(model));
+            }
+
+            ModelNode root = parseItemRenderer(model);
+            if (root != null) {
+                roots.add(root);
+            }
         }
+
         return new PlayerItemModel(textureSize[0], textureSize[1], usePlayerTexture, roots);
     }
 
-    private static JsonObject copy(JsonObject source) {
-        return new JsonParser().parse(source.toString()).getAsJsonObject();
+    private static ModelNode parseItemRenderer(JsonObject object) {
+        String type = string(object, "type", null);
+        if (!"ModelBox".equals(type)) {
+            LOGGER.warn("Ignoring unsupported Player Items model type: {}", type);
+            return null;
+        }
+
+        ModelNode root = parseModelRenderer(object);
+        root.attachTo = parseAttach(string(object, "attachTo", null));
+        root.scaleFactor = number(object, "scale", 1.0F);
+        if (!Float.isFinite(root.scaleFactor) || root.scaleFactor <= 0.0F) {
+            throw new IllegalArgumentException("Invalid Player Items model scale: " + root.scaleFactor);
+        }
+        return root;
     }
 
     private static JsonObject mergeBase(JsonObject source, Map<String, JsonObject> bases) {
         String baseId = string(source, "baseId", null);
         JsonObject merged = new JsonObject();
+
         if (baseId != null) {
             JsonObject base = bases.get(baseId);
-            if (base != null) {
-                for (Map.Entry<String, JsonElement> entry : base.entrySet()) {
-                    merged.add(entry.getKey(), new JsonParser().parse(entry.getValue().toString()));
+            if (base == null) {
+                LOGGER.warn("Player Items baseId not found: {}", baseId);
+                return null;
+            }
+
+            for (Map.Entry<String, JsonElement> entry : base.entrySet()) {
+                if (!source.has(entry.getKey())) {
+                    merged.add(entry.getKey(), copy(entry.getValue()));
                 }
             }
         }
+
         for (Map.Entry<String, JsonElement> entry : source.entrySet()) {
             if (!"baseId".equals(entry.getKey())) {
-                merged.add(entry.getKey(), new JsonParser().parse(entry.getValue().toString()));
+                merged.add(entry.getKey(), copy(entry.getValue()));
             }
         }
+
         return merged;
     }
 
-    private static ModelNode parseNode(JsonObject object, boolean root) {
-        String type = string(object, "type", "ModelBox");
-        if (!"ModelBox".equals(type)) throw new IllegalArgumentException("Unknown Player Items model type: " + type);
+    private static JsonElement copy(JsonElement element) {
+        return new JsonParser().parse(element.toString());
+    }
 
+    private static JsonObject copy(JsonObject object) {
+        return copy((JsonElement) object).getAsJsonObject();
+    }
+
+    private static ModelNode parseModelRenderer(JsonObject object) {
         ModelNode node = new ModelNode();
-        node.attachTo = root ? parseAttach(string(object, "attachTo", "body")) : -1;
-        node.pivot = floatArray(object.get("translate"), 3, new float[]{0, 0, 0});
-        node.rotation = floatArray(object.get("rotate"), 3, new float[]{0, 0, 0});
-        String invert = string(object, "invertAxis", "").toLowerCase();
-        if (invert.contains("x")) { node.pivot[0] *= -1; node.rotation[0] *= -1; }
-        if (invert.contains("y")) { node.pivot[1] *= -1; node.rotation[1] *= -1; }
-        if (invert.contains("z")) { node.pivot[2] *= -1; node.rotation[2] *= -1; }
-        for (int i = 0; i < 3; i++) node.rotation[i] = (float) Math.toRadians(node.rotation[i]);
 
-        float scale = number(object, "scale", 1.0F);
-        node.scale = new float[]{scale, scale, scale};
-        String mirror = string(object, "mirrorTexture", "").toLowerCase();
+        String invertAxis = string(object, "invertAxis", "").toLowerCase(Locale.ROOT);
+        boolean invertX = invertAxis.contains("x");
+        boolean invertY = invertAxis.contains("y");
+        boolean invertZ = invertAxis.contains("z");
+
+        node.pivot = floatArray(object.get("translate"), 3, new float[]{0.0F, 0.0F, 0.0F});
+        node.rotation = floatArray(object.get("rotate"), 3, new float[]{0.0F, 0.0F, 0.0F});
+
+        if (invertX) {
+            node.pivot[0] = -node.pivot[0];
+            node.rotation[0] = -node.rotation[0];
+        }
+        if (invertY) {
+            node.pivot[1] = -node.pivot[1];
+            node.rotation[1] = -node.rotation[1];
+        }
+        if (invertZ) {
+            node.pivot[2] = -node.pivot[2];
+            node.rotation[2] = -node.rotation[2];
+        }
+
+        for (int i = 0; i < 3; i++) {
+            node.rotation[i] = (float) Math.toRadians(node.rotation[i]);
+        }
+
+        String mirror = string(object, "mirrorTexture", "").toLowerCase(Locale.ROOT);
         node.mirrorU = mirror.contains("u");
         node.mirrorV = mirror.contains("v");
 
-        JsonArray boxes = object.getAsJsonArray("boxes");
-        if (boxes != null) {
-            for (JsonElement element : boxes) if (element.isJsonObject()) node.boxes.add(parseBox(element.getAsJsonObject(), invert));
+        JsonElement boxesElement = object.get("boxes");
+        if (boxesElement != null && !boxesElement.isJsonNull()) {
+            if (!boxesElement.isJsonArray()) {
+                throw new IllegalArgumentException("ModelBox boxes must be an array");
+            }
+            for (JsonElement element : boxesElement.getAsJsonArray()) {
+                if (element == null || !element.isJsonObject()) {
+                    throw new IllegalArgumentException("Invalid ModelBox entry");
+                }
+                node.boxes.add(parseBox(element.getAsJsonObject(), invertX, invertY, invertZ));
+            }
         }
-        JsonArray sprites = object.getAsJsonArray("sprites");
-        if (sprites != null) {
-            for (JsonElement element : sprites) if (element.isJsonObject()) node.boxes.add(parseBox(element.getAsJsonObject(), invert));
+
+        JsonElement spritesElement = object.get("sprites");
+        if (spritesElement != null && !spritesElement.isJsonNull()) {
+            if (!spritesElement.isJsonArray()) {
+                throw new IllegalArgumentException("ModelBox sprites must be an array");
+            }
+            for (JsonElement element : spritesElement.getAsJsonArray()) {
+                if (element == null || !element.isJsonObject()) {
+                    throw new IllegalArgumentException("Invalid ModelSprite entry");
+                }
+                node.sprites.add(parseSprite(element.getAsJsonObject(), invertX, invertY, invertZ));
+            }
         }
 
         JsonElement submodel = object.get("submodel");
-        if (submodel != null && submodel.isJsonObject()) node.children.add(parseNode(submodel.getAsJsonObject(), false));
-        JsonArray submodels = object.getAsJsonArray("submodels");
-        if (submodels != null) {
-            for (JsonElement child : submodels) if (child.isJsonObject()) node.children.add(parseNode(child.getAsJsonObject(), false));
+        if (submodel != null && !submodel.isJsonNull()) {
+            if (!submodel.isJsonObject()) {
+                throw new IllegalArgumentException("Model submodel must be an object");
+            }
+            node.children.add(parseModelRenderer(submodel.getAsJsonObject()));
         }
+
+        JsonElement submodels = object.get("submodels");
+        if (submodels != null && !submodels.isJsonNull()) {
+            if (!submodels.isJsonArray()) {
+                throw new IllegalArgumentException("Model submodels must be an array");
+            }
+            for (JsonElement child : submodels.getAsJsonArray()) {
+                if (child == null || !child.isJsonObject()) {
+                    throw new IllegalArgumentException("Invalid nested Player Items model");
+                }
+                node.children.add(parseModelRenderer(child.getAsJsonObject()));
+            }
+        }
+
         return node;
     }
 
-    private static ModelBox parseBox(JsonObject object, String invert) {
-        float[] coordinates = floatArray(object.get("coordinates"), 6, null);
-        if (coordinates == null) throw new IllegalArgumentException("ModelBox has no six-value coordinates");
-        if (invert.contains("x")) coordinates[0] = -coordinates[0] - coordinates[3];
-        if (invert.contains("y")) coordinates[1] = -coordinates[1] - coordinates[4];
-        if (invert.contains("z")) coordinates[2] = -coordinates[2] - coordinates[5];
+    private static ModelBox parseBox(JsonObject object, boolean invertX, boolean invertY, boolean invertZ) {
+        int[] uv = intArray(object.get("textureOffset"), 2, null);
+        if (uv == null) {
+            throw new IllegalArgumentException("ModelBox textureOffset must contain two integers");
+        }
 
-        int[] uv = intArray(object.get("textureOffset"), 2, new int[]{0, 0});
+        float[] coordinates = floatArray(object.get("coordinates"), 6, null);
+        if (coordinates == null) {
+            throw new IllegalArgumentException("ModelBox coordinates must contain six numbers");
+        }
+
+        if (invertX) coordinates[0] = -coordinates[0] - coordinates[3];
+        if (invertY) coordinates[1] = -coordinates[1] - coordinates[4];
+        if (invertZ) coordinates[2] = -coordinates[2] - coordinates[5];
+
         ModelBox box = new ModelBox();
-        box.x = coordinates[0]; box.y = coordinates[1]; box.z = coordinates[2];
-        box.width = coordinates[3]; box.height = coordinates[4]; box.depth = coordinates[5];
-        box.u = uv[0]; box.v = uv[1];
+        box.x = coordinates[0];
+        box.y = coordinates[1];
+        box.z = coordinates[2];
+        // OptiFine 1.8.x passes the dimensions to ModelRenderer.addBox as ints.
+        box.width = (int) coordinates[3];
+        box.height = (int) coordinates[4];
+        box.depth = (int) coordinates[5];
+        box.u = uv[0];
+        box.v = uv[1];
         box.sizeAdd = number(object, "sizeAdd", 0.0F);
 
         String[] faceKeys = {"uvDown", "uvUp", "uvNorth", "uvSouth", "uvWest", "uvEast"};
         String[] aliases = {"", "", "uvFront", "uvBack", "uvLeft", "uvRight"};
         for (int i = 0; i < faceKeys.length; i++) {
             JsonElement face = object.get(faceKeys[i]);
-            if ((face == null || face.isJsonNull()) && !aliases[i].isEmpty()) face = object.get(aliases[i]);
-            if (face != null && !face.isJsonNull()) box.faceUv[i] = intArray(face, 4, null);
+            if ((face == null || face.isJsonNull()) && !aliases[i].isEmpty()) {
+                face = object.get(aliases[i]);
+            }
+            if (face != null && !face.isJsonNull()) {
+                int[] faceUv = intArray(face, 4, null);
+                if (faceUv == null) {
+                    throw new IllegalArgumentException("Invalid per-face UV rectangle");
+                }
+                box.faceUv[i] = faceUv;
+            }
         }
         return box;
     }
 
+    private static ModelSprite parseSprite(JsonObject object, boolean invertX, boolean invertY, boolean invertZ) {
+        int[] uv = intArray(object.get("textureOffset"), 2, null);
+        if (uv == null) {
+            throw new IllegalArgumentException("ModelSprite textureOffset must contain two integers");
+        }
+
+        float[] coordinates = floatArray(object.get("coordinates"), 6, null);
+        if (coordinates == null) {
+            throw new IllegalArgumentException("ModelSprite coordinates must contain six numbers");
+        }
+
+        if (invertX) coordinates[0] = -coordinates[0] - coordinates[3];
+        if (invertY) coordinates[1] = -coordinates[1] - coordinates[4];
+        if (invertZ) coordinates[2] = -coordinates[2] - coordinates[5];
+
+        ModelSprite sprite = new ModelSprite();
+        sprite.x = coordinates[0];
+        sprite.y = coordinates[1];
+        sprite.z = coordinates[2];
+        sprite.width = (int) coordinates[3];
+        sprite.height = (int) coordinates[4];
+        sprite.depth = (int) coordinates[5];
+        sprite.u = uv[0];
+        sprite.v = uv[1];
+        sprite.sizeAdd = number(object, "sizeAdd", 0.0F);
+
+        if (sprite.width <= 0 || sprite.height <= 0) {
+            throw new IllegalArgumentException("ModelSprite width and height must be positive");
+        }
+        return sprite;
+    }
+
     private static int parseAttach(String attach) {
+        if (attach == null) {
+            return 0;
+        }
         return switch (attach) {
             case "body" -> 0;
             case "head" -> 1;
@@ -130,53 +286,115 @@ public final class PlayerItemParser {
             case "leftLeg" -> 4;
             case "rightLeg" -> 5;
             case "cape" -> 6;
-            default -> throw new IllegalArgumentException("Unknown Player Items attachTo: " + attach);
+            default -> {
+                LOGGER.warn("Unknown Player Items attachTo '{}', using body", attach);
+                yield 0;
+            }
         };
     }
 
     private static String string(JsonObject object, String key, String fallback) {
         JsonElement element = object.get(key);
-        return element == null || element.isJsonNull() ? fallback : element.getAsString();
+        if (element == null || element.isJsonNull()) {
+            return fallback;
+        }
+        if (!element.isJsonPrimitive()) {
+            throw new IllegalArgumentException("Expected string for '" + key + "'");
+        }
+        return element.getAsString();
     }
 
     private static boolean bool(JsonObject object, String key, boolean fallback) {
         JsonElement element = object.get(key);
-        return element == null || element.isJsonNull() ? fallback : element.getAsBoolean();
+        if (element == null || element.isJsonNull()) {
+            return fallback;
+        }
+        if (!element.isJsonPrimitive()) {
+            throw new IllegalArgumentException("Expected boolean for '" + key + "'");
+        }
+        return element.getAsBoolean();
     }
 
     private static float number(JsonObject object, String key, float fallback) {
         JsonElement element = object.get(key);
-        return element == null || element.isJsonNull() ? fallback : element.getAsFloat();
+        if (element == null || element.isJsonNull()) {
+            return fallback;
+        }
+        if (!element.isJsonPrimitive()) {
+            throw new IllegalArgumentException("Expected number for '" + key + "'");
+        }
+        float value = element.getAsFloat();
+        if (!Float.isFinite(value)) {
+            throw new IllegalArgumentException("Non-finite number in '" + key + "'");
+        }
+        return value;
     }
 
     private static int[] intArray(JsonElement element, int length, int[] fallback) {
-        if (element == null || !element.isJsonArray() || element.getAsJsonArray().size() != length) return fallback;
+        if (element == null || element.isJsonNull()) {
+            return fallback;
+        }
+        if (!element.isJsonArray() || element.getAsJsonArray().size() != length) {
+            return fallback;
+        }
         int[] result = new int[length];
-        for (int i = 0; i < length; i++) result[i] = element.getAsJsonArray().get(i).getAsInt();
+        for (int i = 0; i < length; i++) {
+            result[i] = element.getAsJsonArray().get(i).getAsInt();
+        }
         return result;
     }
 
     private static float[] floatArray(JsonElement element, int length, float[] fallback) {
-        if (element == null || !element.isJsonArray() || element.getAsJsonArray().size() != length) return fallback;
+        if (element == null || element.isJsonNull()) {
+            return fallback;
+        }
+        if (!element.isJsonArray() || element.getAsJsonArray().size() != length) {
+            return fallback;
+        }
         float[] result = new float[length];
-        for (int i = 0; i < length; i++) result[i] = element.getAsJsonArray().get(i).getAsFloat();
+        for (int i = 0; i < length; i++) {
+            result[i] = element.getAsJsonArray().get(i).getAsFloat();
+            if (!Float.isFinite(result[i])) {
+                throw new IllegalArgumentException("Non-finite coordinate or rotation value");
+            }
+        }
         return result;
     }
 
     static final class ModelNode {
-        int attachTo = -1;
+        int attachTo;
+        float scaleFactor = 1.0F;
         float[] pivot = new float[3];
         float[] rotation = new float[3];
-        float[] scale = new float[]{1, 1, 1};
         boolean mirrorU;
         boolean mirrorV;
         final List<ModelBox> boxes = new ArrayList<>();
+        final List<ModelSprite> sprites = new ArrayList<>();
         final List<ModelNode> children = new ArrayList<>();
     }
 
     static final class ModelBox {
-        float x, y, z, width, height, depth, sizeAdd;
-        int u, v;
+        float x;
+        float y;
+        float z;
+        int width;
+        int height;
+        int depth;
+        float sizeAdd;
+        int u;
+        int v;
         final int[][] faceUv = new int[6][];
+    }
+
+    static final class ModelSprite {
+        float x;
+        float y;
+        float z;
+        int width;
+        int height;
+        int depth;
+        float sizeAdd;
+        int u;
+        int v;
     }
 }
