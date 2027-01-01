@@ -47,7 +47,9 @@ To stop overriding the API URL in the current PowerShell window:
 - capes/animated/cape.gif is checked first. When present and valid, it is used instead of the PNG.
 - capes/cape.png is the fallback when the GIF is missing or invalid.
 - GIF frame delays and frame disposal are decoded. The animation loops continuously.
-- Use the standard Minecraft/OptiFine 64x32 cape atlas layout. Higher-resolution GIF frames are resampled as a complete atlas to the same 2:1 ratio, preserving the atlas UV layout; they are not split or copied into individual cape faces.
+- A GIF with a 2:1 aspect ratio is treated as a complete Minecraft/OptiFine 64x32 cape atlas and its UV layout is preserved when resampled.
+- A GIF with another aspect ratio is treated as cape artwork: the loader detects the artwork bounds relative to the background color and maps one stable crop to the front and back cape faces. The same crop is used for every frame to prevent animation jitter.
+- High-resolution GIFs are supported; a 1100x850 artwork GIF with a black background and a portrait design is cropped to the design and fitted to the cape face instead of stretching the entire canvas.
 
 The custom cape follows vanilla/OptiFine 1.8.x movement: chasing-position interpolation, body yaw, walking bob and sneaking tilt. The vanilla cape feature is replaced only while the custom cape is available and the player's cape model part is enabled.
 
