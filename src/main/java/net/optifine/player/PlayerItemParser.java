@@ -74,7 +74,7 @@ public final class PlayerItemParser {
         ModelNode root = parseModelRenderer(object);
         root.attachTo = parseAttach(string(object, "attachTo", null));
         root.scaleFactor = number(object, "scale", 1.0F);
-        if (!Float.isFinite(root.scaleFactor) || root.scaleFactor <= 0.0F) {
+        if (!Float.isFinite(root.scaleFactor)) {
             throw new IllegalArgumentException("Invalid Player Items model scale: " + root.scaleFactor);
         }
         return root;
