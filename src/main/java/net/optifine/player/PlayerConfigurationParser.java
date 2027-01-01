@@ -4,6 +4,8 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -11,39 +13,40 @@ import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 public final class PlayerConfigurationParser {
-    private PlayerConfigurationParser() {}
+    private static final Logger LOGGER = LogManager.getLogger("Client/PlayerItems");
+    private static final Pattern VALID_TYPE = Pattern.compile("[A-Za-z0-9_.-]{1,128}");
 
-    public static PlayerConfiguration parse(String playerName, String source) throws Exception {
+    private PlayerConfigurationParser() {
+    }
+
+    public static PlayerConfiguration parse(String playerName, String source) {
         JsonElement parsed = new JsonParser().parse(source);
-        if (!parsed.isJsonObject()) throw new IllegalArgumentException("Player config must be a JSON object");
+        if (!parsed.isJsonObject()) {
+            throw new IllegalArgumentException("Player configuration must be a JSON object");
+        }
 
-        JsonArray items = parsed.getAsJsonObject().getAsJsonArray("items");
+        JsonElement itemsElement = parsed.getAsJsonObject().get("items");
         List<PlayerItemModel> models = new ArrayList<>();
-        if (items != null) {
+        if (itemsElement != null && !itemsElement.isJsonNull()) {
+            if (!itemsElement.isJsonArray()) {
+                throw new IllegalArgumentException("Player configuration items must be an array");
+            }
+
+            JsonArray items = itemsElement.getAsJsonArray();
             for (JsonElement element : items) {
-                if (!element.isJsonObject()) continue;
-                JsonObject item = element.getAsJsonObject();
-                if (item.has("active") && !item.get("active").getAsBoolean()) continue;
-
-                String type = string(item, "type", null);
-                if (type == null || !type.matches("[A-Za-z0-9_./-]{1,128}")) continue;
-
-                String modelPath = string(item, "model", "items/" + type + "/model.cfg");
-                byte[] modelBytes = PlayerConfigurations.download(modelPath);
-                JsonElement modelJson = new JsonParser().parse(new String(modelBytes, StandardCharsets.UTF_8));
-                if (!modelJson.isJsonObject()) continue;
-
-                PlayerItemModel model = PlayerItemParser.parseItemModel(modelJson.getAsJsonObject());
-                if (!model.isUsePlayerTexture()) {
-                    String texturePath = string(item, "texture", "items/" + type + "/users/" + playerName + ".png");
-                    byte[] imageBytes = PlayerConfigurations.download(texturePath);
-                    BufferedImage image = ImageIO.read(new ByteArrayInputStream(imageBytes));
-                    if (image == null) throw new IllegalArgumentException("Unsupported Player Items texture: " + texturePath);
-                    model.setTextureImage(image);
+                if (element == null || !element.isJsonObject()) {
+                    continue;
                 }
-                models.add(model);
+
+                try {
+                    parseItem(playerName, element.getAsJsonObject(), models);
+                } catch (Exception exception) {
+                    // A broken cosmetic must not prevent the player's other items loading.
+                    LOGGER.warn("Skipping invalid Player Item for {}: {}", playerName, exception.toString());
+                }
             }
         }
 
@@ -52,12 +55,60 @@ public final class PlayerConfigurationParser {
         return configuration;
     }
 
-    static List<PlayerItemModel> models(PlayerConfiguration configuration) {
-        return configuration.getModels();
+    private static void parseItem(String playerName, JsonObject item, List<PlayerItemModel> models) throws Exception {
+        if (!bool(item, "active", true)) {
+            return;
+        }
+
+        String type = string(item, "type", null);
+        if (type == null || !VALID_TYPE.matcher(type).matches() || type.equals(".") || type.equals("..")) {
+            LOGGER.warn("Ignoring Player Item with invalid type for {}", playerName);
+            return;
+        }
+
+        String modelPath = string(item, "model", "items/" + type + "/model.cfg");
+        if (!PlayerConfigurations.isValidRelativePath(modelPath)) {
+            throw new IllegalArgumentException("Invalid model path: " + modelPath);
+        }
+
+        byte[] modelBytes = PlayerConfigurations.download(modelPath);
+        JsonElement modelJson = new JsonParser().parse(new String(modelBytes, StandardCharsets.UTF_8));
+        if (!modelJson.isJsonObject()) {
+            throw new IllegalArgumentException("Player Item model must be a JSON object: " + modelPath);
+        }
+
+        PlayerItemModel model = PlayerItemParser.parseItemModel(modelJson.getAsJsonObject());
+        if (!model.isUsePlayerTexture()) {
+            String texturePath = string(item, "texture", "items/" + type + "/users/" + playerName + ".png");
+            if (!PlayerConfigurations.isValidRelativePath(texturePath)) {
+                throw new IllegalArgumentException("Invalid texture path: " + texturePath);
+            }
+
+            try {
+                byte[] imageBytes = PlayerConfigurations.download(texturePath);
+                BufferedImage image = ImageIO.read(new ByteArrayInputStream(imageBytes));
+                if (image != null) {
+                    model.setTextureImage(image);
+                } else {
+                    LOGGER.warn("Unsupported Player Items texture {}, using red wool fallback", texturePath);
+                }
+            } catch (Exception exception) {
+                // Current OptiFine Player Items behavior uses red wool when a texture is unavailable.
+                LOGGER.warn("Could not load Player Items texture {}, using red wool fallback: {}",
+                        texturePath, exception.toString());
+            }
+        }
+
+        models.add(model);
     }
 
     private static String string(JsonObject object, String key, String fallback) {
         JsonElement value = object.get(key);
         return value == null || value.isJsonNull() ? fallback : value.getAsString();
+    }
+
+    private static boolean bool(JsonObject object, String key, boolean fallback) {
+        JsonElement value = object.get(key);
+        return value == null || value.isJsonNull() ? fallback : value.getAsBoolean();
     }
 }
