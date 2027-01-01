@@ -59,7 +59,7 @@ public final class PlayerItemParser {
                 bases.put(id, copy(model));
             }
 
-            ModelNode root = parseItemRenderer(model);
+            ModelNode root = parseItemRenderer(model, defaultAttachTo);
             if (root != null) {
                 roots.add(root);
             }
@@ -68,7 +68,7 @@ public final class PlayerItemParser {
         return new PlayerItemModel(textureSize[0], textureSize[1], usePlayerTexture, roots);
     }
 
-    private static ModelNode parseItemRenderer(JsonObject object) {
+    private static ModelNode parseItemRenderer(JsonObject object, String defaultAttachTo) {
         String type = string(object, "type", null);
         if (!"ModelBox".equals(type)) {
             LOGGER.warn("Ignoring unsupported Player Items model type: {}", type);
