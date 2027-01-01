@@ -12,6 +12,7 @@ import javax.imageio.metadata.IIOMetadata;
 import javax.imageio.stream.ImageInputStream;
 import java.awt.AlphaComposite;
 import java.awt.Graphics2D;
+import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -82,6 +83,9 @@ final class PlayerCapeTexture {
                     throw new IOException("Unsupported cape GIF frame count: " + count);
                 }
 
+                // Keep the GIF's logical dimensions. Do not round the source
+                // image to a power of two: doing so changes the texture scale
+                // while the cape model still uses its 64x32 UV layout.
                 int canvasWidth = 64;
                 int canvasHeight = 32;
                 IIOMetadata streamMetadata = reader.getStreamMetadata();
@@ -89,9 +93,9 @@ final class PlayerCapeTexture {
                     Node screen = findNode(
                             streamMetadata.getAsTree("javax_imageio_gif_stream_1.0"),
                             "LogicalScreenDescriptor");
-                    canvasWidth = Math.max(canvasWidth,
+                    canvasWidth = Math.max(1,
                             intAttribute(screen, "logicalScreenWidth", 64));
-                    canvasHeight = Math.max(canvasHeight,
+                    canvasHeight = Math.max(1,
                             intAttribute(screen, "logicalScreenHeight", 32));
                 }
 
@@ -119,14 +123,12 @@ final class PlayerCapeTexture {
                             attribute(control, "disposalMethod", "none")));
                 }
 
-                canvasWidth = nextPowerOfTwo(canvasWidth);
-                canvasHeight = nextPowerOfTwo(canvasHeight);
                 validateDimensions(canvasWidth, canvasHeight);
-                long totalFramePixels = (long) canvasWidth * canvasHeight * count;
-                if (totalFramePixels > MAX_TOTAL_FRAME_PIXELS) {
-                    throw new IOException("Animated cape expands to too many pixels: " + totalFramePixels);
-                }
+                int atlasScale = getAtlasScale(count);
+                int atlasWidth = 64 * atlasScale;
+                int atlasHeight = 32 * atlasScale;
 
+                boolean isCapeAtlas = isCapeAtlas(canvasWidth, canvasHeight);
                 BufferedImage canvas = new BufferedImage(
                         canvasWidth, canvasHeight, BufferedImage.TYPE_INT_ARGB);
                 BufferedImage restoreSnapshot = null;
@@ -166,7 +168,11 @@ final class PlayerCapeTexture {
                         graphics.dispose();
                     }
 
-                    frames.add(copy(canvas));
+                    // GIFs may be supplied either as a standard 2:1 OptiFine
+                    // cape atlas or as a regular animated picture. Convert both
+                    // to the same 64x32 UV layout used by the cape model.
+                    frames.add(normalizeGifFrame(
+                            canvas, atlasWidth, atlasHeight, atlasScale, isCapeAtlas));
                     delays.add(current.delayMillis);
                     previousInfo = current;
                     restoreSnapshot = beforeFrame;
@@ -177,6 +183,106 @@ final class PlayerCapeTexture {
                 reader.dispose();
             }
         }
+    }
+
+    private static int getAtlasScale(int frameCount) {
+        int scale = 32;
+        while (scale > 1
+                && 64L * 32L * scale * scale * frameCount > MAX_TOTAL_FRAME_PIXELS) {
+            scale >>= 1;
+        }
+        return scale;
+    }
+
+    private static boolean isCapeAtlas(int width, int height) {
+        double aspect = width / (double) height;
+        return Math.abs(aspect - 2.0D) <= 0.05D;
+    }
+
+    private static BufferedImage normalizeGifFrame(BufferedImage source,
+                                                   int atlasWidth,
+                                                   int atlasHeight,
+                                                   int scale,
+                                                   boolean capeAtlas) {
+        BufferedImage result = new BufferedImage(
+                atlasWidth, atlasHeight, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D graphics = result.createGraphics();
+        try {
+            graphics.setComposite(AlphaComposite.Src);
+            graphics.setRenderingHint(
+                    RenderingHints.KEY_INTERPOLATION,
+                    source.getWidth() > atlasWidth || source.getHeight() > atlasHeight
+                            ? RenderingHints.VALUE_INTERPOLATION_BILINEAR
+                            : RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+
+            if (capeAtlas) {
+                // A standard cape texture is a 2:1 atlas. Resample the whole
+                // atlas uniformly so the model's 64x32 UV coordinates remain valid.
+                graphics.drawImage(source, 0, 0, atlasWidth, atlasHeight, null);
+            } else {
+                // A non-2:1 GIF is treated as artwork, not as a pre-arranged
+                // Minecraft texture atlas. Fit it into each 10x16 cape face
+                // without changing its aspect ratio.
+                int faceWidth = 10 * scale;
+                int faceHeight = 16 * scale;
+                BufferedImage face = createContainedImage(source, faceWidth, faceHeight);
+
+                graphics.drawImage(face, scale, scale, null);
+                graphics.drawImage(face, 12 * scale, scale, null);
+
+                // Rebuild the narrow edge UV regions from the artwork edges.
+                for (int x = 0; x < faceWidth; x++) {
+                    int top = face.getRGB(x, 0);
+                    int bottom = face.getRGB(x, faceHeight - 1);
+                    for (int y = 0; y < scale; y++) {
+                        result.setRGB((scale + x), y, top);
+                        result.setRGB((11 * scale + x), y, bottom);
+                    }
+                }
+
+                for (int y = 0; y < faceHeight; y++) {
+                    int left = face.getRGB(0, y);
+                    int right = face.getRGB(faceWidth - 1, y);
+                    for (int x = 0; x < scale; x++) {
+                        result.setRGB(x, scale + y, left);
+                        result.setRGB(11 * scale + x, scale + y, right);
+                    }
+                }
+            }
+        } finally {
+            graphics.dispose();
+        }
+        return result;
+    }
+
+    private static BufferedImage createContainedImage(BufferedImage source,
+                                                      int targetWidth,
+                                                      int targetHeight) {
+        BufferedImage result = new BufferedImage(
+                targetWidth, targetHeight, BufferedImage.TYPE_INT_ARGB);
+
+        double factor = Math.min(
+                targetWidth / (double) source.getWidth(),
+                targetHeight / (double) source.getHeight());
+        int drawWidth = Math.max(1, (int) Math.round(source.getWidth() * factor));
+        int drawHeight = Math.max(1, (int) Math.round(source.getHeight() * factor));
+        int x = (targetWidth - drawWidth) / 2;
+        int y = (targetHeight - drawHeight) / 2;
+
+        Graphics2D graphics = result.createGraphics();
+        try {
+            graphics.setComposite(AlphaComposite.SrcOver);
+            graphics.setRenderingHint(
+                    RenderingHints.KEY_INTERPOLATION,
+                    factor < 1.0D
+                            ? RenderingHints.VALUE_INTERPOLATION_BILINEAR
+                            : RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+            graphics.drawImage(source, x, y, drawWidth, drawHeight, null);
+        } finally {
+            graphics.dispose();
+        }
+
+        return result;
     }
 
     int getFrameCount() {
