@@ -152,7 +152,6 @@ public final class PlayerCapeManager {
     }
 
     private static final class CapeMotion {
-        private static final long TICK_NANOS = 50_000_000L;
         private static final Map<Integer, CapeMotionState> FALLBACK_STATES = new ConcurrentHashMap<>();
 
         final float verticalSwing;
@@ -374,8 +373,8 @@ public final class PlayerCapeManager {
 
             previousBodyYaw = findField(type,
                     "prevRenderYawOffset", "field_70760_ar", "prevBodyYaw",
-                    "prevRotationYaw", "prevYaw");
-            bodyYaw = findField(type, "renderYawOffset", "field_70761_aq", "bodyYaw");
+                    "prevRotationYaw", "prevYaw", "lastRenderYaw", "lastYaw");
+            bodyYaw = findField(type, "renderYawOffset", "field_70761_aq", "bodyYaw", "renderYaw");
             yaw = findField(type, "rotationYaw", "field_70177_z", "yaw");
             previousCameraYaw = findField(type, "prevCameraYaw", "field_71107_bF");
             cameraYaw = findField(type, "cameraYaw", "field_71109_bG");
