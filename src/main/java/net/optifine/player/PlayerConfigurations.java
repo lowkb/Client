@@ -64,8 +64,6 @@ public final class PlayerConfigurations {
             localDirectory = null;
         }
 
-        CONFIGS.clear();
-        REQUESTED.clear();
         nextLocalReloadAt = System.currentTimeMillis() + LOCAL_RELOAD_INTERVAL_MS;
 
         LOGGER.info("OptiFine 1.8.x Player Items compatibility initialized ({})",
@@ -124,6 +122,7 @@ public final class PlayerConfigurations {
     public static void renderPlayerItems(PlayerEntityModel model,
                                          AbstractClientPlayerEntity player,
                                          float scale) {
+        PlayerItemModel.deletePendingTextures();
         if (model == null || player == null || player.getGameProfile() == null) {
             return;
         }
