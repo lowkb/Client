@@ -109,8 +109,8 @@ public final class PlayerCapeManager {
                 {11, 1, 21, 0},
                 {1, 1, 11, 17},
                 {12, 1, 22, 17},
-                {0, 1, 2, 17},
-                {12, 1, 13, 17}
+                {0, 1, 1, 17},
+                {11, 1, 12, 17}
         };
 
         drawFace(new float[][]{
@@ -135,11 +135,18 @@ public final class PlayerCapeManager {
 
     private static void drawFace(float[][] vertices, float[] uv,
                                  float nx, float ny, float nz) {
+        // ImageIO uses a top-left origin, while OpenGL treats the first
+        // uploaded row as the bottom row. PlayerCapeTexture.toRgba() flips
+        // the image vertically, so convert Minecraft's top-origin cape UVs
+        // to OpenGL coordinates here.
+        float vTop = 1.0F - uv[1] / 32.0F;
+        float vBottom = 1.0F - uv[3] / 32.0F;
+
         float[][] tex = {
-                {uv[2] / 64.0F, uv[1] / 32.0F},
-                {uv[0] / 64.0F, uv[1] / 32.0F},
-                {uv[0] / 64.0F, uv[3] / 32.0F},
-                {uv[2] / 64.0F, uv[3] / 32.0F}
+                {uv[2] / 64.0F, vTop},
+                {uv[0] / 64.0F, vTop},
+                {uv[0] / 64.0F, vBottom},
+                {uv[2] / 64.0F, vBottom}
         };
 
         GL11.glBegin(GL11.GL_QUADS);
