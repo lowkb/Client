@@ -9,8 +9,13 @@ public final class PlayerConfiguration {
     private volatile boolean initialized;
 
     public void setModels(List<PlayerItemModel> models) {
-        this.models = List.copyOf(models);
+        List<PlayerItemModel> replacement = List.copyOf(models);
+        List<PlayerItemModel> previous = this.models;
+        this.models = replacement;
         this.initialized = true;
+        for (PlayerItemModel model : previous) {
+            model.dispose();
+        }
     }
 
     List<PlayerItemModel> getModels() {
@@ -21,8 +26,19 @@ public final class PlayerConfiguration {
         return initialized;
     }
 
+    void dispose() {
+        for (PlayerItemModel model : models) {
+            model.dispose();
+        }
+        models = List.of();
+    }
+
     public void render(PlayerEntityModel model, AbstractClientPlayerEntity player, float scale) {
-        if (!initialized) return;
-        for (PlayerItemModel item : models) item.render(model, player, scale);
+        if (!initialized) {
+            return;
+        }
+        for (PlayerItemModel item : models) {
+            item.render(model, player, scale);
+        }
     }
 }
