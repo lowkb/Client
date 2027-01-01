@@ -12,6 +12,8 @@ const cosmeticSlots = ['body', 'head', 'leftArm', 'rightArm', 'leftLeg', 'rightL
 const mimeTypes = {
   '.cfg': 'application/json; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.jem': 'application/json; charset=utf-8',
+  '.jpm': 'application/json; charset=utf-8',
   '.png': 'image/png',
   '.gif': 'image/gif'
 };
@@ -35,7 +37,9 @@ async function fileExists(filePath) {
 
 async function getPlayerCosmetics() {
   const items = [];
+  const cosmetics = [];
 
+  // Legacy Player Items are kept so existing model.cfg cosmetics continue to work.
   for (const slot of cosmeticSlots) {
     const slotDirectory = path.join(publicDirectory, 'cosmetics', slot);
     let entries;
@@ -69,7 +73,33 @@ async function getPlayerCosmetics() {
     }
   }
 
-  return items;
+  // The CEM catalog is the source of truth for category/type based cosmetics.
+  const catalogPath = path.join(publicDirectory, 'cosmetics', 'catalog.json');
+  const catalog = JSON.parse(await readFile(catalogPath, 'utf8'));
+  if (!Array.isArray(catalog.categories)) {
+    throw new Error('Cosmetic catalog must contain categories[]');
+  }
+
+  for (const category of catalog.categories) {
+    if (!category || !/^[A-Za-z0-9_.-]{1,64}$/.test(category.id ?? '')
+        || !Array.isArray(category.cosmetics)) continue;
+
+    for (const cosmetic of category.cosmetics) {
+      if (!cosmetic || !/^[A-Za-z0-9_.-]{1,64}$/.test(cosmetic.id ?? '')
+          || typeof cosmetic.model !== 'string') continue;
+
+      const modelPath = path.resolve(publicDirectory, '.' + path.sep + cosmetic.model);
+      if (modelPath !== publicDirectory && !modelPath.startsWith(publicDirectory + path.sep)) continue;
+      if (!(await fileExists(modelPath))) continue;
+
+      cosmetics.push({
+        category: category.id,
+        type: cosmetic.id
+      });
+    }
+  }
+
+  return { items, cosmetics };
 }
 
 const server = createServer(async (request, response) => {
@@ -99,8 +129,8 @@ const server = createServer(async (request, response) => {
   const playerConfigMatch = pathname.match(/^\/users\/([A-Za-z0-9_]{1,16})\.cfg$/);
   if (playerConfigMatch) {
     try {
-      const items = await getPlayerCosmetics();
-      sendJson(request, response, 200, { items });
+      const playerCosmetics = await getPlayerCosmetics();
+      sendJson(request, response, 200, playerCosmetics);
     } catch (error) {
       console.error('Could not build player cosmetics config:', error);
       sendJson(request, response, 500, { error: 'Could not load cosmetics' });
