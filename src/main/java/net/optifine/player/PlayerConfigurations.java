@@ -45,6 +45,7 @@ public final class PlayerConfigurations {
     }
 
     public static void initialize() {
+        clearConfigurationCache();
         String configuredUrl = System.getProperty("player.models.url");
         if (configuredUrl == null || configuredUrl.isBlank()) {
             baseUrl = "http://s.optifine.net";
@@ -88,8 +89,7 @@ public final class PlayerConfigurations {
     }
 
     public static void reload() {
-        CONFIGS.clear();
-        REQUESTED.clear();
+        clearConfigurationCache();
         nextLocalReloadAt = System.currentTimeMillis() + LOCAL_RELOAD_INTERVAL_MS;
     }
 
@@ -106,12 +106,19 @@ public final class PlayerConfigurations {
         synchronized (RELOAD_LOCK) {
             now = System.currentTimeMillis();
             if (now >= nextLocalReloadAt) {
-                CONFIGS.clear();
-                REQUESTED.clear();
+                clearConfigurationCache();
                 nextLocalReloadAt = now + LOCAL_RELOAD_INTERVAL_MS;
                 LOGGER.debug("Reloaded local Player Items cache");
             }
         }
+    }
+
+    private static void clearConfigurationCache() {
+        for (PlayerConfiguration configuration : CONFIGS.values()) {
+            configuration.dispose();
+        }
+        CONFIGS.clear();
+        REQUESTED.clear();
     }
 
     public static void renderPlayerItems(PlayerEntityModel model,
