@@ -166,7 +166,7 @@ final class PlayerItemRenderer {
             float[][] reversedTex = {
                     tex[3], tex[2], tex[1], tex[0]
             };
-            drawQuad(reversedVertices, reversedTex, -nx, -ny, -nz);
+            drawQuad(reversedVertices, reversedTex, -nx, ny, nz);
         } else {
             drawQuad(vertices, tex, nx, ny, nz);
         }
