@@ -53,7 +53,7 @@ public final class PlayerItemModel {
         }
     }
 
-    private static void deletePendingTextures() {
+    static void deletePendingTextures() {
         Integer texture;
         while ((texture = TEXTURES_TO_DELETE.poll()) != null) {
             GL11.glDeleteTextures(texture);
