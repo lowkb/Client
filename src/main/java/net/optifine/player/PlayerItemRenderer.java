@@ -150,11 +150,13 @@ final class PlayerItemRenderer {
             u1 = faceUv[2];
             v1 = faceUv[3];
         }
+        float texV0 = node.mirrorV ? v1 : v0;
+        float texV1 = node.mirrorV ? v0 : v1;
         float[][] tex = {
-                {u1 / textureWidth, v0 / textureHeight},
-                {u0 / textureWidth, v0 / textureHeight},
-                {u0 / textureWidth, v1 / textureHeight},
-                {u1 / textureWidth, v1 / textureHeight}
+                {u1 / textureWidth, texV0 / textureHeight},
+                {u0 / textureWidth, texV0 / textureHeight},
+                {u0 / textureWidth, texV1 / textureHeight},
+                {u1 / textureWidth, texV1 / textureHeight}
         };
 
         // ModelBox.flipFace() reverses both vertex/UV pairs and therefore
