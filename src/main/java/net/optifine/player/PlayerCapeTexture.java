@@ -122,7 +122,7 @@ final class PlayerCapeTexture {
                 canvasWidth = nextPowerOfTwo(canvasWidth);
                 canvasHeight = nextPowerOfTwo(canvasHeight);
                 validateDimensions(canvasWidth, canvasHeight);
-                long totalFramePixels = (long) canvasWidth * canvasHeight * imageCount;
+                long totalFramePixels = (long) canvasWidth * canvasHeight * count;
                 if (totalFramePixels > MAX_TOTAL_FRAME_PIXELS) {
                     throw new IOException("Animated cape expands to too many pixels: " + totalFramePixels);
                 }
