@@ -1,42 +1,84 @@
-# Player Items test API
+# Player Items, cosmetics and cape test API
 
-Minimal Node.js file server for the Client 1.8.9 Player Items loader. It assigns a test cape and a Santa hat to every valid Minecraft nickname.
+Minimal Node.js file server for the Client Minecraft 1.8.9 port. It discovers cosmetics from the slot folders and serves either an animated GIF cape or a static PNG cape.
 
 ## Run the API
 
 Requires Node.js 18 or newer. No npm dependencies are needed.
 
-```powershell
-cd tools/player-items-api
-npm start
-```
+    cd tools/player-items-api
+    npm start
 
-The API listens on `http://127.0.0.1:3000`.
+The API listens on http://127.0.0.1:3000.
 
 ## Point the Minecraft client at it
 
 From the repository root, in a second PowerShell window:
 
-```powershell
-$env:JAVA_TOOL_OPTIONS = "-Dplayer.models.url=http://127.0.0.1:3000"
-.\gradlew.bat runClient
-```
+    $env:JAVA_TOOL_OPTIONS = "-Dplayer.models.url=http://127.0.0.1:3000"
+    .\gradlew.bat runClient
 
-Keep the API terminal running while the game is open. The client requests `/users/<player-name>.cfg` automatically when a player is rendered.
+The client requests /users/<player-name>.cfg for cosmetics and loads the shared cape from /capes.
 
 To stop overriding the API URL in the current PowerShell window:
 
-```powershell
-Remove-Item Env:JAVA_TOOL_OPTIONS
-```
+    Remove-Item Env:JAVA_TOOL_OPTIONS
+
+## Directory layout
+
+    public/
+    ├── capes/
+    │   ├── cape.png
+    │   └── animated/
+    │       └── cape.gif
+    └── cosmetics/
+        ├── body/
+        ├── head/
+        │   └── santa_hat/
+        │       ├── model.cfg
+        │       └── texture.png
+        ├── leftArm/
+        ├── rightArm/
+        ├── leftLeg/
+        └── rightLeg/
+
+## Capes
+
+- capes/animated/cape.gif is checked first. When present and valid, it is used instead of the PNG.
+- capes/cape.png is the fallback when the GIF is missing or invalid.
+- GIF frame delays and frame disposal are decoded. The animation loops continuously.
+- Use the standard Minecraft cape atlas layout. A 64x32 image is recommended; larger textures are accepted and padded to power-of-two dimensions.
+
+The custom cape follows vanilla/OptiFine 1.8.x movement: chasing-position interpolation, body yaw, walking bob and sneaking tilt. The vanilla cape feature is replaced only while the custom cape is available and the player's cape model part is enabled.
+
+## Cosmetics
+
+Add one directory under a slot folder for each cosmetic:
+
+    cosmetics/head/santa_hat/model.cfg
+    cosmetics/head/santa_hat/texture.png
+    cosmetics/body/angel_wings/model.cfg
+    cosmetics/body/angel_wings/texture.png
+
+A cosmetic is discovered when its directory contains model.cfg. Its optional texture is texture.png. The API assigns the parent directory as attachTo, so a head cosmetic defaults to head, an arm cosmetic defaults to its corresponding arm, and so on. An explicit attachTo inside the model is still respected.
+
+Supported slots:
+
+- body
+- head
+- leftArm
+- rightArm
+- leftLeg
+- rightLeg
+
+The API returns these items from GET /users/<nickname>.cfg. It does not expose a file-system listing endpoint; only files under public are served.
 
 ## Endpoints
 
-- `GET /health` — health check.
-- `GET /users/<nickname>.cfg` — assigns `test_cape` and `santa_hat`.
-- `GET /items/test_cape/model.cfg` and its PNG texture.
-- `GET /items/santa_hat/model.cfg` and its PNG texture.
+- GET /health — health check and supported cosmetic slots.
+- GET /users/<nickname>.cfg — dynamically discovers all cosmetics under public/cosmetics.
+- GET /capes/animated/cape.gif — optional animated cape.
+- GET /capes/cape.png — static cape fallback.
+- GET /cosmetics/<slot>/<name>/model.cfg and optional texture.png — cosmetic files.
 
-The cape is currently a static test model attached to the player's body. It verifies model loading, texture loading and rendering; it does not yet include vanilla-style cape movement.
-
-This server is intended for local development only. It has no authentication and assigns both test cosmetics to every valid player name.
+This server is intended for local development only. It has no authentication and assigns every discovered cosmetic to every valid nickname.
