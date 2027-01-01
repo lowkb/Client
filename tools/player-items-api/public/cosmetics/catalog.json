@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "categories": [
+    {
+      "id": "head",
+      "name": "Head",
+      "cosmetics": [
+        {
+          "id": "santa_hat",
+          "name": "Santa Hat",
+          "model": "cosmetics/head/santa_hat/model.jem",
+          "texture": "cosmetics/head/santa_hat/texture.png"
+        }
+      ]
+    },
+    {
+      "id": "body",
+      "name": "Body",
+      "cosmetics": []
+    },
+    {
+      "id": "leftArm",
+      "name": "Left Arm",
+      "cosmetics": []
+    },
+    {
+      "id": "rightArm",
+      "name": "Right Arm",
+      "cosmetics": []
+    },
+    {
+      "id": "leftLeg",
+      "name": "Left Leg",
+      "cosmetics": []
+    },
+    {
+      "id": "rightLeg",
+      "name": "Right Leg",
+      "cosmetics": []
+    }
+  ]
+}
