@@ -21,4 +21,4 @@ jobs:
           java-version: '21'
           cache: gradle
       - name: Build
-        run: ./gradlew --no-daemon clean build
+        run: bash ./gradlew --no-daemon clean build
