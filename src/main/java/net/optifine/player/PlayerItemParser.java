@@ -74,7 +74,7 @@ public final class PlayerItemParser {
      * as a player feature layer, not as a replacement entity renderer.
      */
     static CemModel parseCemModel(JsonObject object, boolean usePlayerTexture,
-                                  CemPartResolver resolver) throws Exception {
+                                  String defaultPart, CemPartResolver resolver) throws Exception {
         int[] textureSize = intArray(object.get("textureSize"), 2, null);
         boolean hasRootTextureSize = textureSize != null;
         if (textureSize == null) {
@@ -123,11 +123,10 @@ public final class PlayerItemParser {
                 bases.put(id, copy(model));
             }
 
-            String part = string(model, "part", null);
+            String part = string(model, "part", defaultPart);
             int attachTo = parseCemPart(part);
             if (attachTo < 0) {
-                LOGGER.warn("Skipping unsupported CEM player part '{}'", part);
-                continue;
+                throw new IllegalArgumentException("Unsupported CEM player part: " + part);
             }
 
             ModelNode root = parseModelRenderer(model);
@@ -326,9 +325,6 @@ public final class PlayerItemParser {
 
     private static ModelBox parseBox(JsonObject object, boolean invertX, boolean invertY, boolean invertZ) {
         int[] uv = intArray(object.get("textureOffset"), 2, null);
-        if (uv == null) {
-            throw new IllegalArgumentException("ModelBox textureOffset must contain two integers");
-        }
 
         float[] coordinates = floatArray(object.get("coordinates"), 6, null);
         if (coordinates == null) {
@@ -344,11 +340,11 @@ public final class PlayerItemParser {
         box.y = coordinates[1];
         box.z = coordinates[2];
         // OptiFine 1.8.x passes the dimensions to ModelRenderer.addBox as ints.
-        box.width = (int) coordinates[3];
-        box.height = (int) coordinates[4];
-        box.depth = (int) coordinates[5];
-        box.u = uv[0];
-        box.v = uv[1];
+        box.width = coordinates[3];
+        box.height = coordinates[4];
+        box.depth = coordinates[5];
+        box.u = uv == null ? 0 : uv[0];
+        box.v = uv == null ? 0 : uv[1];
         float sizeAdd = number(object, "sizeAdd", 0.0F);
         float[] sizesAdd = floatArray(object.get("sizesAdd"), 3, null);
         box.sizeAddX = sizesAdd == null ? sizeAdd : sizesAdd[0];
@@ -368,6 +364,14 @@ public final class PlayerItemParser {
                     throw new IllegalArgumentException("Invalid per-face UV rectangle");
                 }
                 box.faceUv[i] = faceUv;
+            }
+        }
+        if (uv == null) {
+            for (int i = 0; i < box.faceUv.length; i++) {
+                if (box.faceUv[i] == null) {
+                    throw new IllegalArgumentException(
+                            "ModelBox requires textureOffset or all six per-face UV rectangles");
+                }
             }
         }
         return box;
@@ -410,7 +414,8 @@ public final class PlayerItemParser {
             return -1;
         }
 
-        String name = part.toLowerCase(Locale.ROOT);
+        String name = part.replaceAll("([a-z0-9])([A-Z])", "$1_$2")
+                .toLowerCase(Locale.ROOT).replace('-', '_');
         return switch (name) {
             case "body", "torso", "jacket", "bodywear", "arms", "tail", "mane", "hump",
                     "back", "left_wing", "right_wing" -> 0;
@@ -545,9 +550,9 @@ public final class PlayerItemParser {
         float x;
         float y;
         float z;
-        int width;
-        int height;
-        int depth;
+        float width;
+        float height;
+        float depth;
         float sizeAddX;
         float sizeAddY;
         float sizeAddZ;
