@@ -68,6 +68,7 @@ public final class PlayerConfigurations {
 
         LOGGER.info("OptiFine 1.8.x Player Items compatibility initialized ({})",
                 localDirectory == null ? baseUrl : localDirectory);
+        PlayerCapeManager.reload();
     }
 
     private static String normalizeBaseUrl(String configuredUrl) {
@@ -89,6 +90,7 @@ public final class PlayerConfigurations {
     public static void reload() {
         clearConfigurationCache();
         nextLocalReloadAt = System.currentTimeMillis() + LOCAL_RELOAD_INTERVAL_MS;
+        PlayerCapeManager.reload();
     }
 
     private static void reloadLocalModelsIfRequested() {
@@ -106,6 +108,7 @@ public final class PlayerConfigurations {
             if (now >= nextLocalReloadAt) {
                 clearConfigurationCache();
                 nextLocalReloadAt = now + LOCAL_RELOAD_INTERVAL_MS;
+                PlayerCapeManager.reload();
                 LOGGER.debug("Reloaded local Player Items cache");
             }
         }
@@ -155,6 +158,10 @@ public final class PlayerConfigurations {
             target.setModels(java.util.List.of());
             LOGGER.debug("No Player Items configuration for {}: {}", playerName, exception.toString());
         }
+    }
+
+    static void submitDownload(Runnable task) {
+        DOWNLOADS.execute(task);
     }
 
     static boolean isValidRelativePath(String relativePath) {
