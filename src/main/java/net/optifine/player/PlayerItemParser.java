@@ -20,6 +20,10 @@ public final class PlayerItemParser {
     }
 
     public static PlayerItemModel parseItemModel(JsonObject object) {
+        return parseItemModel(object, "body");
+    }
+
+    public static PlayerItemModel parseItemModel(JsonObject object, String defaultAttachTo) {
         if (!"PlayerItem".equals(string(object, "type", null))) {
             throw new IllegalArgumentException("Expected PlayerItem model type");
         }
@@ -72,7 +76,7 @@ public final class PlayerItemParser {
         }
 
         ModelNode root = parseModelRenderer(object);
-        root.attachTo = parseAttach(string(object, "attachTo", null));
+        root.attachTo = parseAttach(string(object, "attachTo", defaultAttachTo));
         root.scaleFactor = number(object, "scale", 1.0F);
         if (!Float.isFinite(root.scaleFactor)) {
             throw new IllegalArgumentException("Invalid Player Items model scale: " + root.scaleFactor);
